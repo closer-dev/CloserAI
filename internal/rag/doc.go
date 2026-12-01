@@ -1,2 +1,2 @@
-// Package rag — Поиск релевантного контекста (pgvector + полнотекстовый, RRF) и сборка промпта.
+// Package rag находит источники в knowledge и передаёт их модели через llm.Provider.
 package rag

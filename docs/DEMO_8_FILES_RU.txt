@@ -1,0 +1,31 @@
+ЧТО РЕАЛИЗОВАНО
+
+internal/knowledge/extract.go -> Извлечение текста TXT, MD и DOCX.
+internal/knowledge/chunk.go -> Чанки с перекрытием и позициями.
+internal/knowledge/service.go -> Индексация, обновление и удаление документов в БД.
+internal/knowledge/search.go -> Поиск по смыслу и словам внутри компании.
+internal/llm/ollama.go -> Вызовы BGE-M3 и Qwen через Ollama.
+internal/rag/service.go -> Ответ на вопрос по найденным источникам.
+cmd/chunkdemo/main.go -> Просмотр чанков без БД и моделей.
+cmd/ragdemo/main.go -> Миграции, индексация, эмбеддинги и вопросы через CLI.
+
+БЫСТРЫЙ ПОКАЗ
+
+cd /Users/a1/BMSTU/CloserAI/CloserAI
+
+1. Чанки: показать текст, позиции и перекрытие 25 рун.
+go run ./cmd/chunkdemo -file testdata/knowledge/returns.txt -size 180 -overlap 25
+
+2. Три показательных теста: извлечение DOCX, границы чанков, логика RAG.
+Модели и БД не нужны; в RAG используются тестовые замены. Ожидается PASS.
+go test ./internal/knowledge ./internal/rag -run '^(TestExtractDOCX|TestSplitBoundaries|TestAsk)$' -v -count=1
+
+3. Настоящие BGE-M3 и Qwen: Ollama должна работать на localhost:11434.
+Обе модели установлены локально; имя Qwen указано явно, чтобы избежать прежнего HTTP 404.
+TEST_OLLAMA_URL=http://localhost:11434 TEST_CHAT_MODEL=qwen3:4b-instruct-2507-q4_K_M go test ./internal/llm -run '^TestLiveOllama$' -v -count=1
+Результат: два вектора по 1024 числа и ответ Qwen про срок возврата.
+
+КРАТКО ДЛЯ ОБЪЯСНЕНИЯ
+«Документ разбивается на чанки, векторы сохраняются в PostgreSQL.
+По вопросу находятся источники своей компании, и Qwen составляет ответ.
+Сейчас реализовано ядро через CLI; HTTP API и Telegram ещё не подключены».

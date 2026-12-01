@@ -1,0 +1,22 @@
+cmd/chunkdemo/main.go -> Просмотр чанков файла без БД и моделей.
+cmd/ragdemo/main.go -> Команды миграции, индексации, эмбеддинга и вопроса.
+internal/knowledge/extract.go -> Извлечение и нормализация текста TXT, MD и DOCX.
+internal/knowledge/chunk.go -> Разбиение текста на чанки с разделами и перекрытием.
+internal/knowledge/service.go -> Индексация, обновление и удаление документов; транзакции и версии.
+internal/knowledge/search.go -> Поиск по смыслу и словам с фильтрацией компании и модели.
+internal/llm/llm.go -> Общий интерфейс моделей и типы сообщений.
+internal/llm/ollama.go -> HTTP-клиент Ollama: векторы, ответы и проверка данных.
+internal/rag/service.go -> Вопрос → поиск источников → ответ или признак необходимости сотрудника.
+db/migrations/00003_knowledge.sql -> Поля текста, модели и версии; позиции чанков и ограничения связей.
+internal/knowledge/extract_test.go -> Тесты извлечения текста и повреждённых файлов.
+internal/knowledge/chunk_test.go -> Тесты границ, перекрытия и сохранности текста; fuzz-тест.
+internal/knowledge/integration_test.go -> Проверки PostgreSQL: изоляция компаний, транзакции и конфликты версий.
+internal/llm/ollama_test.go -> HTTP-тесты клиента без настоящих моделей.
+internal/llm/live_test.go -> Проверка настоящей Ollama при заданном тестовом URL.
+internal/rag/service_test.go -> Тесты ответа, источников и признака необходимости сотрудника.
+testdata/knowledge/returns.txt -> Учебный текст для проверки обработки и поиска.
+testdata/knowledge/returns.docx -> Учебный документ Word для проверки извлечения текста.
+README_BACKEND_RU.md -> Порядок изучения кода, упражнения и объяснения Go.
+docs/MY_BACKEND_GUIDE_RU.md -> Подробное устройство backend и инструкции запуска.
+docs/IMPLEMENTATION_REPORT_RU.md -> Отчёт об исходной реализации и её ограничениях.
+docs/SIMPLIFICATION_REPORT_RU.md -> Отчёт об упрощении кода и повторных проверках.
