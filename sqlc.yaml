@@ -15,6 +15,11 @@ sql:
         emit_interface: true
         emit_empty_slices: true
         overrides:
+          - db_type: vector
+            go_type:
+              import: github.com/pgvector/pgvector-go
+              package: pgvector
+              type: Vector
           - db_type: uuid
             go_type: github.com/google/uuid.UUID
           - db_type: uuid
@@ -54,3 +59,12 @@ sql:
       go:
         <<: *go
         out: internal/conversation/infra/postgres/sqlcgen
+
+
+  - engine: postgresql
+    schema: db/migrations
+    queries: internal/knowledge/infra/postgres/queries
+    gen:
+      go:
+        <<: *go
+        out: internal/knowledge/infra/postgres/sqlcgen

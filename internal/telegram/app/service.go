@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 
 	"github.com/google/uuid"
 
+	"closerai/internal/kernel/channel"
 	"closerai/internal/telegram/domain"
 )
 
@@ -30,22 +32,26 @@ type Inbox interface {
 type API interface {
 	// SendMessage: domain.ErrChatUnavailable, domain.ErrBotUnavailable (токен
 	// отозван), domain.ErrTelegramUnavailable (можно повторить).
-	SendMessage(ctx context.Context, token string, chatID int64, text string) (messageID int64, err error)
+	SendMessage(ctx context.Context, token string, chatID int64, text string, presentation ...channel.Presentation) (messageID int64, err error)
 	SendTyping(ctx context.Context, token string, chatID int64) error
 }
 
 type Deps struct {
-	Bots  BotDirectory
-	Inbox Inbox
-	API   API
-	Log   *slog.Logger
+	Bots         BotDirectory
+	Inbox        Inbox
+	WebhookInbox Inbox
+	Inline       InlineSearch
+	API          API
+	Log          *slog.Logger
 }
 
 type Service struct {
-	bots  BotDirectory
-	inbox Inbox
-	api   API
-	log   *slog.Logger
+	bots         BotDirectory
+	inbox        Inbox
+	webhookInbox Inbox
+	inline       InlineSearch
+	api          API
+	log          *slog.Logger
 }
 
 func NewService(d Deps) (*Service, error) {
@@ -55,7 +61,10 @@ func NewService(d Deps) (*Service, error) {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
-	return &Service{bots: d.Bots, inbox: d.Inbox, api: d.API, log: d.Log}, nil
+	if d.WebhookInbox == nil {
+		d.WebhookInbox = d.Inbox
+	}
+	return &Service{bots: d.Bots, inbox: d.Inbox, webhookInbox: d.WebhookInbox, inline: d.Inline, api: d.API, log: d.Log}, nil
 }
 
 // ---------- приём ----------
@@ -74,17 +83,59 @@ func (s *Service) HandleWebhook(ctx context.Context, botID uuid.UUID, secret str
 	if !creds.IsActive {
 		return nil
 	}
-	return s.HandleUpdate(ctx, creds, u)
+	return s.deliverUpdate(ctx, s.webhookInbox, creds, u)
 }
 
 // HandleUpdate передаёт сообщение клиента в диалоги; остальные апдейты
 // пропускает. Ошибка значит, что апдейт стоит получить повторно.
 func (s *Service) HandleUpdate(ctx context.Context, bot domain.Credentials, u domain.Update) error {
-	msg, ok := u.CustomerMessage()
-	if !ok {
+	return s.deliverUpdate(ctx, s.inbox, bot, u)
+}
+
+func (s *Service) deliverUpdate(ctx context.Context, inbox Inbox, bot domain.Credentials, u domain.Update) error {
+	if u.Inline != nil {
+		s.answerQuery(ctx, bot, *u.Inline, false)
 		return nil
 	}
-	return s.inbox.Deliver(ctx, domain.Inbound{TenantID: bot.TenantID, BotID: bot.BotID, Message: msg})
+	if u.Guest != nil {
+		query := *u.Guest
+		if name := "@" + bot.Username; bot.Username != "" {
+			// Telegram authenticates the invocation. Remove our mention from
+			// the search query, wherever the client put it.
+			terms := strings.Fields(query.Text)
+			for i, word := range terms {
+				if strings.EqualFold(strings.Trim(word, ":,!?."), name) {
+					query.Text = strings.Join(append(terms[:i], terms[i+1:]...), " ")
+					break
+				}
+			}
+		}
+		s.answerQuery(ctx, bot, query, true)
+		return nil
+	}
+	if msg, ok := u.CustomerMessage(); ok {
+		if bot.TgBotID <= 0 || msg.ReplyToBotID != bot.TgBotID {
+			msg.ReplyText = ""
+		}
+		delivery := inbox
+		if action, _ := msg.PrivateAction(); action != "" {
+			delivery = s.webhookInbox
+		}
+		return delivery.Deliver(ctx, domain.Inbound{TenantID: bot.TenantID, BotID: bot.BotID, BotUsername: bot.Username, Message: msg})
+	}
+	if u.Message != nil {
+		msg := *u.Message
+		if question, addressed := msg.GroupQuestion(bot); addressed {
+			msg.Text = question
+			if msg.ReplyToBotID != bot.TgBotID {
+				msg.ReplyText = ""
+			}
+			return s.webhookInbox.Deliver(ctx, domain.Inbound{
+				TenantID: bot.TenantID, BotID: bot.BotID, BotUsername: bot.Username, Group: true, Message: msg,
+			})
+		}
+	}
+	return nil
 }
 
 // Credentials нужен приёмнику апдейтов в режиме polling.
@@ -101,12 +152,12 @@ func (s *Service) ActiveBots(ctx context.Context) ([]domain.Credentials, error) 
 
 // Send отправляет текст в чат от имени бота и возвращает id сообщения.
 // domain.ErrBotUnavailable — бот удалён или выключен.
-func (s *Service) Send(ctx context.Context, botID uuid.UUID, chatID int64, text string) (int64, error) {
+func (s *Service) Send(ctx context.Context, botID uuid.UUID, chatID int64, text string, presentation ...channel.Presentation) (int64, error) {
 	creds, err := s.activeBot(ctx, botID)
 	if err != nil {
 		return 0, err
 	}
-	return s.api.SendMessage(ctx, creds.Token, chatID, text)
+	return s.api.SendMessage(ctx, creds.Token, chatID, text, presentation...)
 }
 
 // Typing показывает клиенту «печатает…» (по возможности, ошибки только в лог).

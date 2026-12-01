@@ -43,7 +43,7 @@ func (h *Handler) webhook(c *gin.Context) {
 		c.Status(http.StatusNotFound)
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(c.Request.Body, maxWebhookBody))
+	body, err := io.ReadAll(http.MaxBytesReader(c.Writer, c.Request.Body, maxWebhookBody))
 	if err != nil {
 		c.Status(http.StatusBadRequest)
 		return

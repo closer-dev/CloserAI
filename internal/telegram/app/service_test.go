@@ -1,6 +1,7 @@
 package app
 
 import (
+	"closerai/internal/kernel/channel"
 	"context"
 	"testing"
 
@@ -42,7 +43,7 @@ type fakeAPI struct {
 	typing int
 }
 
-func (f *fakeAPI) SendMessage(_ context.Context, token string, _ int64, _ string) (int64, error) {
+func (f *fakeAPI) SendMessage(_ context.Context, token string, _ int64, _ string, _ ...channel.Presentation) (int64, error) {
 	f.tokens = append(f.tokens, token)
 	return 99, nil
 }

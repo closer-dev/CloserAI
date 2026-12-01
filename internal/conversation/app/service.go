@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"closerai/internal/conversation/domain"
 	"closerai/internal/kernel"
+	"closerai/internal/kernel/channel"
 )
 
 // ErrPermanent помечает ошибки, при которых повтор задачи не поможет или
@@ -50,26 +52,23 @@ type AnswerRequest struct {
 	BotID          uuid.UUID
 	ConversationID uuid.UUID
 	Question       string
+	History        []domain.Message
 }
 
-// AnswerProvider формирует ответ бота (rag; до этапа 4 — эхо).
+type Answer struct {
+	Text    string
+	Sources []kernel.Source
+	Handoff bool
+	Reason  string
+}
+
 type AnswerProvider interface {
-	Answer(ctx context.Context, r AnswerRequest) (string, error)
+	Answer(context.Context, AnswerRequest) (Answer, error)
 }
 
-// BotProfile — настройки бота, которые нужны диалогу (контекст bot).
+// BotProfile provides the greeting configured for a bot.
 type BotProfile interface {
-	// Greeting — приветствие на /start; пусто — не задано.
 	Greeting(ctx context.Context, tenantID, botID uuid.UUID) (string, error)
-}
-
-// Sender отправляет сообщения клиенту в Telegram от имени бота.
-type Sender interface {
-	// Typing показывает «печатает…»; ошибки адаптер глотает сам.
-	Typing(ctx context.Context, botID uuid.UUID, chatID int64)
-	// Send возвращает id отправленного сообщения в Telegram.
-	// domain.ErrChatUnavailable — клиенту писать нельзя (заблокировал бота).
-	Send(ctx context.Context, botID uuid.UUID, chatID int64, text string) (int64, error)
 }
 
 type Deps struct {
@@ -79,7 +78,8 @@ type Deps struct {
 	Replies ReplyScheduler
 	Answers AnswerProvider
 	Bots    BotProfile
-	Sender  Sender
+	Sender  channel.Sender
+	DemoFAQ bool
 	Now     func() time.Time // nil — time.Now
 }
 
@@ -90,7 +90,8 @@ type Service struct {
 	replies ReplyScheduler
 	answers AnswerProvider
 	bots    BotProfile
-	sender  Sender
+	sender  channel.Sender
+	demoFAQ bool
 	now     func() time.Time
 }
 
@@ -104,7 +105,7 @@ func NewService(d Deps) (*Service, error) {
 	}
 	return &Service{
 		repo: d.Repo, tx: d.Tx, events: d.Events, replies: d.Replies,
-		answers: d.Answers, bots: d.Bots, sender: d.Sender, now: d.Now,
+		answers: d.Answers, bots: d.Bots, sender: d.Sender, demoFAQ: d.DemoFAQ, now: d.Now,
 	}, nil
 }
 
@@ -124,6 +125,8 @@ type Incoming struct {
 	BotID       uuid.UUID
 	Customer    CustomerProfile
 	Text        string
+	Attachment  bool
+	ChatID      int64
 	TgMessageID int64
 	SentAt      time.Time // zero — сейчас
 }
@@ -134,7 +137,10 @@ type Incoming struct {
 func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 	text := strings.TrimSpace(in.Text)
 	if text == "" {
-		return nil
+		if !in.Attachment {
+			return nil
+		}
+		text = domain.AttachmentLabel
 	}
 	sentAt := in.SentAt
 	if sentAt.IsZero() {
@@ -142,6 +148,12 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 	}
 
 	return s.tx.Do(ctx, func(ctx context.Context) error {
+		if in.ChatID != 0 && in.TgMessageID > 0 {
+			added, err := s.repo.ReceiveTelegram(ctx, in.TenantID, in.BotID, in.ChatID, in.TgMessageID)
+			if err != nil || !added {
+				return err
+			}
+		}
 		cust, err := s.repo.UpsertCustomer(ctx, domain.Customer{
 			TenantID:  in.TenantID,
 			TgUserID:  in.Customer.TgUserID,
@@ -161,13 +173,14 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 			Sender:         kernel.SenderCustomer,
 			Text:           text,
 			TgMessageID:    in.TgMessageID,
+			Attachment:     in.Attachment,
 			CreatedAt:      sentAt,
 		})
 		if err != nil || !added {
 			return err
 		}
 		s.events.Publish(ctx, messageCreated(in.TenantID, msg))
-		if !conv.BotReplies() {
+		if !s.canReply(conv, msg) {
 			return nil
 		}
 		return s.replies.ScheduleReply(ctx, ReplyTask{
@@ -189,9 +202,6 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 	if err != nil {
 		return err
 	}
-	if !conv.BotReplies() {
-		return nil
-	}
 	question, err := s.repo.GetMessage(ctx, t.TenantID, t.ConversationID, t.MessageID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
@@ -200,53 +210,131 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 		return err
 	}
 
-	var answer string
-	if question.IsStart() {
-		g, err := s.bots.Greeting(ctx, conv.TenantID, conv.BotID)
-		if err != nil {
-			return err
-		}
-		answer = domain.Greeting(g)
-	} else {
-		s.sender.Typing(ctx, conv.BotID, conv.ChatID)
-		if answer, err = s.answers.Answer(ctx, AnswerRequest{
-			TenantID: conv.TenantID, BotID: conv.BotID, ConversationID: conv.ID, Question: question.Text,
-		}); err != nil {
-			return err
-		}
-	}
-	answer = domain.Truncate(strings.TrimSpace(answer))
-	if answer == "" {
+	if !s.canReply(conv, question) {
 		return nil
 	}
 
-	tgID, err := s.sender.Send(ctx, conv.BotID, conv.ChatID, answer)
-	if errors.Is(err, domain.ErrChatUnavailable) {
-		return fmt.Errorf("%w: %w", ErrPermanent, err)
+	command := question.Command()
+	var greeting string
+	var answer Answer
+	switch {
+	case command == domain.StartCommand && conv.BotReplies():
+		greeting, err = s.bots.Greeting(ctx, conv.TenantID, conv.BotID)
+	case command != "":
+		// Command responses are calculated below using the locked conversation.
+	case question.Attachment && strings.HasPrefix(question.Text, domain.AttachmentLabel):
+		answer.Text = domain.AttachmentText
+	default:
+		answer, err = s.answerQuestion(ctx, conv, question)
 	}
 	if err != nil {
 		return err
 	}
 
+	var deliveryErr error
+	sentCount := 0
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
-		msg, _, err := s.repo.AddMessage(ctx, conv.TenantID, domain.Message{
-			ConversationID: conv.ID,
-			Sender:         kernel.SenderBot,
-			Text:           answer,
-			TgMessageID:    tgID,
-			CreatedAt:      s.now(),
-		})
-		if err != nil {
+		current, err := s.repo.LockConversation(ctx, t.TenantID, t.ConversationID)
+		if errors.Is(err, domain.ErrNotFound) {
+			return nil
+		}
+		if err != nil || !s.canReply(current, question) {
 			return err
 		}
-		s.events.Publish(ctx, messageCreated(conv.TenantID, msg))
+		presentation := channel.Presentation{}
+		response := commandReply{text: answer.Text}
+		switch {
+		case command != "":
+			response = s.commandResponse(current, command, greeting)
+			status := current.Status
+			if response.nextStatus != "" {
+				status = response.nextStatus
+			}
+			presentation = s.keyboard(status, response.showTopics)
+			presentation.Sections = response.sections
+		case answer.Handoff:
+			response.text += "\n\n" + reference(current)
+			response.nextStatus = kernel.StatusWaitingOperator
+			response.statusNote = "Диалог передан специалисту."
+			presentation = s.keyboard(response.nextStatus, false)
+		}
+		if strings.TrimSpace(response.text) == "" {
+			return nil
+		}
+		messages, sendErr := s.deliver(ctx, current, kernel.SenderBot, uuid.NullUUID{}, response.text, answer.Sources, presentation, &sentCount)
+		if sendErr != nil && len(messages) == 0 && !errors.Is(sendErr, domain.ErrChatUnavailable) {
+			return sendErr
+		}
+		deliveryErr = sendErr
+		if response.nextStatus != "" {
+			return s.changeStatus(ctx, current, response.nextStatus, uuid.NullUUID{}, response.statusNote)
+		}
 		return nil
 	})
-	if err != nil {
-		// Клиент ответ уже получил: повтор задачи отправил бы его второй раз.
-		return fmt.Errorf("%w: ответ отправлен, но не сохранён: %w", ErrPermanent, err)
+	if sentCount > 0 && err != nil {
+		return fmt.Errorf("%w: ответ отправлен, но транзакция не сохранена: %w", ErrPermanent, err)
 	}
-	return nil
+	if deliveryErr != nil {
+		return fmt.Errorf("%w: %w", ErrPermanent, deliveryErr)
+	}
+	return err
+}
+
+func (s *Service) answerQuestion(ctx context.Context, conv domain.Conversation, question domain.Message) (Answer, error) {
+	history, err := s.repo.ListMessages(ctx, conv.TenantID, conv.ID, question.ID, 8)
+	if err != nil {
+		return Answer{}, err
+	}
+	start := time.Now()
+	stopTyping := s.typingWhile(ctx, conv)
+	defer stopTyping()
+	answer, err := s.answers.Answer(ctx, AnswerRequest{
+		TenantID: conv.TenantID, BotID: conv.BotID, ConversationID: conv.ID,
+		Question: s.expandQuestion(question.Text), History: history,
+	})
+	slog.InfoContext(ctx, "ответ RAG", "bot_id", conv.BotID, "duration_ms", time.Since(start).Milliseconds(),
+		"handoff", answer.Handoff, "reason", answer.Reason, "failed", err != nil)
+	return answer, err
+}
+
+func (s *Service) typingWhile(ctx context.Context, conv domain.Conversation) context.CancelFunc {
+	typingCtx, stop := context.WithCancel(ctx)
+	s.sender.Typing(typingCtx, conv.BotID, conv.ChatID)
+	go func() {
+		ticker := time.NewTicker(4 * time.Second)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-typingCtx.Done():
+				return
+			case <-ticker.C:
+				s.sender.Typing(typingCtx, conv.BotID, conv.ChatID)
+			}
+		}
+	}()
+	return stop
+}
+
+func (s *Service) deliver(ctx context.Context, conv domain.Conversation, sender kernel.Sender, user uuid.NullUUID, text string, sources []kernel.Source, presentation channel.Presentation, sent *int) ([]domain.Message, error) {
+	messages := make([]domain.Message, 0, 1)
+	for _, part := range domain.SplitText(text) {
+		id, err := s.sender.Send(ctx, conv.BotID, conv.ChatID, part, presentation)
+		if err != nil {
+			return messages, err
+		}
+		*sent = *sent + 1
+		presentation = channel.Presentation{}
+		msg, _, err := s.repo.AddMessage(ctx, conv.TenantID, domain.Message{
+			ConversationID: conv.ID, Sender: sender, UserID: user, Text: part,
+			TgMessageID: id, CreatedAt: s.now(), Sources: sources,
+		})
+		if err != nil {
+			return messages, fmt.Errorf("%w: исходящее сообщение не удалось сохранить: %w", ErrPermanent, err)
+		}
+		messages = append(messages, msg)
+		s.events.Publish(ctx, messageCreated(conv.TenantID, msg))
+	}
+	return messages, nil
 }
 
 func messageCreated(tenantID uuid.UUID, m domain.Message) kernel.MessageCreated {
@@ -257,6 +345,7 @@ func messageCreated(tenantID uuid.UUID, m domain.Message) kernel.MessageCreated 
 		Sender:         m.Sender,
 		UserID:         m.UserID,
 		Text:           m.Text,
+		Sources:        m.Sources,
 		CreatedAt:      m.CreatedAt,
 	}
 }

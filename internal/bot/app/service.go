@@ -254,3 +254,19 @@ func (s *Service) Credentials(ctx context.Context, id uuid.UUID) (domain.Credent
 func (s *Service) ActiveCredentials(ctx context.Context) ([]domain.Credentials, error) {
 	return s.repo.ActiveCredentials(ctx)
 }
+
+// RestoreWebhooks reinstalls Telegram routes after the application starts.
+func (s *Service) RestoreWebhooks(ctx context.Context) error {
+	active, err := s.ActiveCredentials(ctx)
+	if err != nil {
+		return err
+	}
+	var result error
+	for _, bot := range active {
+		err := s.webhooks.Register(ctx, domain.Bot{ID: bot.BotID, WebhookSecret: bot.WebhookSecret}, bot.Token)
+		if err != nil {
+			result = errors.Join(result, fmt.Errorf("bot %s: %w", bot.BotID, err))
+		}
+	}
+	return result
+}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"closerai/internal/kernel/channel"
 	"closerai/internal/telegram/domain"
 )
 
@@ -110,4 +111,22 @@ func TestGetUpdates(t *testing.T) {
 
 	require.Equal(t, int64(7), ups[2].ID, "неразобранный апдейт — только id")
 	require.Nil(t, ups[2].Message)
+}
+
+func TestSendMessageWithKeyboardAndHeading(t *testing.T) {
+	client := serve(t, func(method string, params map[string]any) (int, string) {
+		require.Equal(t, "sendMessage", method)
+		require.Equal(t, "👋 CloserAI\n\nВыберите действие.", params["text"])
+		require.Equal(t, []any{map[string]any{"type": "bold", "offset": float64(0), "length": float64(11)}}, params["entities"])
+		markup := params["reply_markup"].(map[string]any)
+		require.Equal(t, []any{[]any{"📌 Статус", map[string]any{"text": "👤 Специалист", "style": "primary"}}}, markup["keyboard"])
+		require.Equal(t, true, markup["resize_keyboard"])
+		return 200, `{"ok":true,"result":{"message_id":21}}`
+	})
+	id, err := client.SendMessage(context.Background(), token, 42, "👋 CloserAI\n\nВыберите действие.", channel.Presentation{
+		Keyboard: [][]string{{"📌 Статус", "👤 Специалист"}}, BoldHeading: true,
+		Styles: map[string]channel.ButtonStyle{"👤 Специалист": channel.Primary},
+	})
+	require.NoError(t, err)
+	require.Equal(t, int64(21), id)
 }

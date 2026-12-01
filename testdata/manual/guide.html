@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Что спросить у CloserAI</title>
+  <style>
+    :root {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #12243d;
+      background: #eff4f8;
+      line-height: 1.55;
+      font-synthesis: none;
+      --ink: #112946;
+      --light: #ffffff;
+      --muted: #44586f;
+      --line: #d9e3eb;
+      --mint: #8ff3cf;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body { margin: 0; }
+    a { color: #164c86; }
+    a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid #0069a2; outline-offset: 4px; }
+    .wrap { width: min(100% - 36px, 1060px); margin-inline: auto; }
+    .hero {
+      background: radial-gradient(ellipse at 90% 5%, #285099 0%, transparent 57%), #101f41;
+      color: var(--light);
+      border-radius: 0 0 32px 32px;
+      padding-block: clamp(35px, 7vw, 82px) clamp(48px, 9vw, 110px);
+    }
+    .hero .wrap { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(265px, .85fr); gap: clamp(22px, 5vw, 64px); align-items: center; }
+    .preview { padding: 21px; border: 1px solid #5873a5; border-radius: 22px; background: #172e57; box-shadow: 0 20px 55px #09172e66; }
+    .preview-name { margin: 0 0 16px; font-size: .93rem; font-weight: 730; color: #dbe9fd; }
+    .message { margin: 0 0 9px; width: fit-content; max-width: 93%; border-radius: 14px 14px 14px 5px; padding: 10px 13px; background: #edf5ff; color: var(--ink); line-height: 1.4; }
+    .message.question-preview { margin-left: auto; background: #93edcc; border-radius: 14px 14px 5px 14px; color: #133a33; }
+    .source-preview { margin: 12px 0 0; color: #bbd0ee; font-size: .82rem; }
+    .brand { display: inline-flex; align-items: center; gap: 9px; font-weight: 720; letter-spacing: -.02em; }
+    .brand::before { content: ""; width: 10px; height: 10px; border-radius: 4px; background: var(--mint); transform: rotate(-14deg); }
+    h1 { max-width: 700px; margin: 24px 0 15px; font-size: clamp(2.6rem, 7.9vw, 5.4rem); line-height: 1.01; letter-spacing: -.065em; }
+    h1 span { color: var(--mint); white-space: nowrap; }
+    .lede { max-width: 510px; margin: 0; color: #deebfa; font-size: 1.08rem; }
+    .nav { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
+    .button { display: inline-flex; justify-content: center; align-items: center; gap: 8px; border-radius: 11px; padding: 10px 15px; font-weight: 720; text-decoration: none; }
+    .primary { background: var(--mint); color: #0b322d; }
+    .outline { color: #eaf3ff; border: 1px solid #7385aa; }
+    .button:hover { filter: brightness(.95); }
+    main { padding-block: 45px 64px; }
+    section + section { margin-top: 47px; }
+    h2 { margin: 0 0 8px; font-size: clamp(1.65rem, 4vw, 2.4rem); line-height: 1.15; letter-spacing: -.04em; }
+    .explain { margin: 0 0 21px; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .card { display: flex; flex-direction: column; gap: 13px; min-width: 0; padding: 19px; background: var(--light); border: 1px solid var(--line); border-radius: 19px; }
+    .card h3 { margin: 0; color: #1d4b7e; font-size: .9rem; font-weight: 720; }
+    .question { flex: 1; margin: 0; font-size: 1.03rem; font-weight: 720; line-height: 1.35; }
+    .copy { align-self: start; min-height: 40px; padding: 7px 11px; border: 1px solid #bfd8cf; border-radius: 9px; color: #16473f; background: #e9f7f0; font: inherit; font-size: .88rem; font-weight: 690; cursor: pointer; }
+    .copy:hover { background: #d8f1e4; }
+    details { border-top: 1px solid var(--line); padding-top: 8px; color: var(--muted); font-size: .88rem; }
+    details p { margin: 7px 0 0; }
+    summary { cursor: pointer; color: var(--ink); }
+    .steps .card { gap: 9px; }
+    .steps p { margin: 0; color: var(--muted); font-size: .95rem; }
+    code { overflow-wrap: anywhere; border-radius: 5px; padding: 2px 5px; color: #153d67; background: #e8f1fc; font-size: .91em; }
+    .footer { border-top: 1px solid var(--line); padding-block: 22px; color: var(--muted); font-size: .9rem; }
+    .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    @media (max-width: 820px) {
+      .hero .wrap { grid-template-columns: minmax(0, 1fr); }
+      .preview { max-width: 450px; }
+      .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (max-width: 520px) {
+      .grid { grid-template-columns: minmax(0, 1fr); }
+      .hero { border-radius: 0 0 24px 24px; }
+      main { padding-block: 34px 45px; }
+    }
+    @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <div>
+        <div class="brand">CloserAI</div>
+        <h1>Что спросить <span>у бота?</span></h1>
+        <p class="lede">Скопируйте готовый вопрос, отправьте его в Telegram и сравните ответ с демо-базой магазина «Север».</p>
+        <nav class="nav" aria-label="Быстрые ссылки">
+          <a class="button primary" href="https://t.me/closerai_bmstu_Bot">Открыть бота ↗</a>
+          <a class="button outline" href="#examples">Выбрать вопрос ↓</a>
+        </nav>
+      </div>
+      <aside class="preview" aria-label="Пример переписки">
+        <p class="preview-name">💬 Пример переписки</p>
+        <p class="message question-preview">В какие часы приезжает курьер?</p>
+        <p class="message">По будням с 10:00 до 20:00 по московскому времени.</p>
+        <p class="source-preview">Источник · Условия доставки</p>
+      </aside>
+    </div>
+  </header>
+  <main class="wrap">
+    <section id="examples" aria-labelledby="questions-heading">
+      <h2 id="questions-heading">Готовые вопросы</h2>
+      <p class="explain">Откройте ожидаемый ответ после того, как бот ответит.</p>
+      <div class="grid">
+        <article class="card">
+          <h3>🚚 Доставка</h3>
+          <p class="question">Сколько времени занимает доставка после оплаты и сколько она стоит?</p>
+          <button class="copy" type="button">Скопировать вопрос</button>
+          <details><summary>Ожидаемый ответ</summary><p>Два рабочих дня. Стоимость курьерской доставки — 349 рублей.</p></details>
+        </article>
+        <article class="card">
+          <h3>🎁 Бесплатная доставка</h3>
+          <p class="question">С какой суммы заказа курьерская доставка бесплатная?</p>
+          <button class="copy" type="button">Скопировать вопрос</button>
+          <details><summary>Ожидаемый ответ</summary><p>От 5 000 рублей.</p></details>
+        </article>
+        <article class="card">
+          <h3>📦 Самовывоз</h3>
+          <p class="question">Сколько дней заказ хранится в пункте выдачи?</p>
+          <button class="copy" type="button">Скопировать вопрос</button>
+          <details><summary>Ожидаемый ответ</summary><p>Пять календарных дней после уведомления о готовности.</p></details>
+        </article>
+        <article class="card">
+          <h3>↩️ Возврат</h3>
+          <p class="question">В какой срок и как можно оформить возврат товара?</p>
+          <button class="copy" type="button">Скопировать вопрос</button>
+          <details><summary>Ожидаемый ответ</summary><p>В течение 14 календарных дней после получения. Откройте заказ в личном кабинете и нажмите «Оформить возврат».</p></details>
+        </article>
+        <article class="card">
+          <h3>💳 Возврат денег</h3>
+          <p class="question">Через сколько дней вернут деньги после приёмки товара складом?</p>
+          <button class="copy" type="button">Скопировать вопрос</button>
+          <details><summary>Ожидаемый ответ</summary><p>В течение пяти рабочих дней на исходный способ оплаты.</p></details>
+        </article>
+        <article class="card">
+          <h3>👤 Специалист</h3>
+          <p class="question">Позовите, пожалуйста, специалиста.</p>
+          <button class="copy" type="button">Скопировать вопрос</button>
+          <details><summary>Ожидаемый ответ</summary><p>Бот поставит диалог в очередь. Проверьте его командой /status. Ожидание можно отменить через /cancel.</p></details>
+        </article>
+      </div>
+    </section>
+    <section aria-labelledby="where-heading">
+      <h2 id="where-heading">Где ещё можно спросить</h2>
+      <div class="grid steps">
+        <article class="card">
+          <h3>📂 По своему документу</h3>
+          <p>Пришлите TXT, MD, DOCX или PDF с текстовым слоем. Дождитесь статуса «готов» в <code>/files</code> и задайте вопрос.</p>
+          <p><code>/doc Какой срок возврата?</code></p>
+        </article>
+        <article class="card">
+          <h3>👥 В группе</h3>
+          <p>Добавьте бота и отправьте команду с вопросом. Бот ответит под вашим сообщением.</p>
+          <p><code>/ask@closerai_bmstu_Bot Сколько стоит доставка?</code></p>
+        </article>
+        <article class="card">
+          <h3>↗ В любом чате</h3>
+          <p>Введите имя бота и вопрос в поле ввода. Нажмите на карточку, которую хотите отправить в чат.</p>
+          <p><code>@closerai_bmstu_Bot срок возврата</code></p>
+        </article>
+      </div>
+    </section>
+  </main>
+  <footer class="footer"><div class="wrap">Файлы для проверки можно скачать у бота командой <code>/testfiles</code>.</div></footer>
+  <div id="copy-status" class="sr-only" role="status"></div>
+  <script>
+    async function copyText(text) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        const field = document.createElement('textarea');
+        field.value = text;
+        field.style.position = 'fixed';
+        field.style.opacity = '0';
+        document.body.append(field);
+        field.select();
+        try { return document.execCommand('copy'); }
+        finally { field.remove(); }
+      }
+    }
+    document.querySelectorAll('.copy').forEach((button) => {
+      button.addEventListener('click', async () => {
+        const question = button.closest('article').querySelector('.question');
+        const copied = await copyText(question.textContent.trim()).catch(() => false);
+        const status = document.getElementById('copy-status');
+        if (!copied) {
+          const range = document.createRange();
+          range.selectNodeContents(question);
+          window.getSelection().removeAllRanges();
+          window.getSelection().addRange(range);
+        }
+        const feedback = copied ? 'Вопрос скопирован' : 'Вопрос выделен';
+        button.textContent = feedback;
+        button.focus({preventScroll: true});
+        status.textContent = feedback;
+        setTimeout(() => { button.textContent = 'Скопировать вопрос'; }, 2000);
+      });
+    });
+  </script>
+</body>
+</html>

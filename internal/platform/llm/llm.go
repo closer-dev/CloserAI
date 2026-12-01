@@ -10,6 +10,8 @@ package llm
 import (
 	"context"
 	"errors"
+	"fmt"
+	"math"
 )
 
 type Role string
@@ -29,7 +31,8 @@ type ChatOptions struct {
 	// Temperature: 0 — значение провайдера по умолчанию (для Ollama — DefaultTemperature).
 	Temperature float32
 	// MaxTokens ограничивает длину ответа; 0 — без ограничения.
-	MaxTokens int
+	MaxTokens     int
+	ContextTokens int
 	// JSONSchema, если задана, заставляет модель вернуть JSON по схеме (нужно
 	// для вердиктов). Любое значение, которое json.Marshal превращает в
 	// JSON-схему: map[string]any, структура, json.RawMessage.
@@ -46,4 +49,23 @@ type Provider interface {
 	Chat(ctx context.Context, msgs []Message, opts ChatOptions) (string, error)
 	// Embed возвращает по одному вектору на каждый текст, в том же порядке.
 	Embed(ctx context.Context, texts []string) ([][]float32, error)
+}
+
+// ValidateEmbedding checks a BGE-M3 vector before cosine search or storage.
+func ValidateEmbedding(vector []float32) error {
+	if len(vector) != 1024 {
+		return fmt.Errorf("embedding: expected 1024 dimensions, received %d", len(vector))
+	}
+	var norm float64
+	for _, element := range vector {
+		value := float64(element)
+		if math.IsNaN(value) || math.IsInf(value, 0) {
+			return errors.New("embedding: non-finite value")
+		}
+		norm += value * value
+	}
+	if norm == 0 {
+		return errors.New("embedding: zero vector")
+	}
+	return nil
 }

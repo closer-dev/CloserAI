@@ -48,6 +48,7 @@ type MessageCreated struct {
 	Sender         Sender
 	UserID         uuid.NullUUID // оператор, если Sender == SenderOperator
 	Text           string
+	Sources        []Source
 	CreatedAt      time.Time
 }
 

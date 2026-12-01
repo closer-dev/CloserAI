@@ -15,7 +15,10 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("conversation: not found")
+	ErrNotFound    = errors.New("conversation: not found")
+	ErrConflict    = errors.New("диалог уже взят или сменил статус")
+	ErrForbidden   = errors.New("диалог ведёт другой сотрудник")
+	ErrInvalidText = errors.New("напишите сообщение длиной до 16000 символов")
 	// ErrChatUnavailable — написать клиенту нельзя и повтор не поможет
 	// (клиент заблокировал бота, чат удалён).
 	ErrChatUnavailable = errors.New("conversation: chat unavailable")
@@ -28,7 +31,18 @@ const MaxTextLen = 4096
 const StartCommand = "/start"
 
 // DefaultGreeting — приветствие, если владелец не задал своё.
-const DefaultGreeting = "Здравствуйте! Напишите ваш вопрос, и я постараюсь помочь."
+const DefaultGreeting = "👋 CloserAI · Поддержка\n\nНапишите вопрос, пришлите документ или выберите действие ниже. В меню «Использовать в чате» есть быстрый переход в группу или инлайн-поиск."
+const HelpText = "💬 Как получить помощь\n\n• Напишите вопрос или откройте /faq.\n• Проверьте статус обращения через /status.\n• Позовите специалиста через /operator. Пока ждёте, вызов можно отменить командой /cancel."
+const AttachmentText = "Пока я могу отвечать на текстовые сообщения. Напишите вопрос словами или нажмите /operator."
+const AttachmentLabel = "[Вложение]"
+
+const (
+	ButtonMenu     = "🏠 Меню"
+	ButtonFAQ      = "📚 Частые вопросы"
+	ButtonStatus   = "📌 Статус"
+	ButtonOperator = "👤 Специалист"
+	ButtonCancel   = "✖️ Отменить вызов"
+)
 
 // Customer — клиент компании в Telegram (общий для всех её ботов).
 type Customer struct {
@@ -43,16 +57,16 @@ type Customer struct {
 // Conversation — корень агрегата: переписка клиента с ботом компании.
 // У пары (бот, клиент) одновременно не больше одного незакрытого диалога.
 type Conversation struct {
-	ID             uuid.UUID
-	TenantID       uuid.UUID
-	BotID          uuid.UUID
-	CustomerID     uuid.UUID
-	ChatID         int64 // куда отправлять ответы (личный чат = tg id клиента)
-	Status         kernel.ConversationStatus
-	AssignedUserID uuid.NullUUID
-	LastMessageAt  time.Time
-	CreatedAt      time.Time
-	ClosedAt       *time.Time
+	ID             uuid.UUID                 `json:"id"`
+	TenantID       uuid.UUID                 `json:"tenant_id"`
+	BotID          uuid.UUID                 `json:"bot_id"`
+	CustomerID     uuid.UUID                 `json:"customer_id"`
+	ChatID         int64                     `json:"-"` // куда отправлять ответы (личный чат = tg id клиента)
+	Status         kernel.ConversationStatus `json:"status"`
+	AssignedUserID uuid.NullUUID             `json:"assigned_user_id"`
+	LastMessageAt  time.Time                 `json:"last_message_at"`
+	CreatedAt      time.Time                 `json:"created_at"`
+	ClosedAt       *time.Time                `json:"closed_at"`
 }
 
 // BotReplies — отвечает ли в диалоге бот. Если диалог у оператора или ждёт
@@ -61,19 +75,41 @@ func (c Conversation) BotReplies() bool { return c.Status == kernel.StatusBot }
 
 // Message — сообщение в диалоге.
 type Message struct {
-	ID             int64
-	ConversationID uuid.UUID
-	Sender         kernel.Sender
-	UserID         uuid.NullUUID // оператор, если Sender == SenderOperator
-	Text           string
-	TgMessageID    int64 // 0 — сообщение не из Telegram / ещё не отправлено
-	CreatedAt      time.Time
+	ID             int64           `json:"id"`
+	ConversationID uuid.UUID       `json:"conversation_id"`
+	Sender         kernel.Sender   `json:"sender"`
+	UserID         uuid.NullUUID   `json:"user_id"` // оператор, если Sender == SenderOperator
+	Text           string          `json:"text"`
+	TgMessageID    int64           `json:"telegram_message_id"` // 0 — сообщение не из Telegram / ещё не отправлено
+	CreatedAt      time.Time       `json:"created_at"`
+	Sources        []kernel.Source `json:"sources,omitempty"`
+	Attachment     bool            `json:"attachment,omitempty"`
 }
 
 // IsStart — клиент открыл бота (/start, в том числе с параметром deep link).
 func (m Message) IsStart() bool {
-	cmd, _, _ := strings.Cut(strings.TrimSpace(m.Text), " ")
-	return cmd == StartCommand
+	return m.Command() == StartCommand
+}
+
+func (m Message) Command() string {
+	switch m.Text {
+	case ButtonMenu:
+		return "/menu"
+	case ButtonFAQ:
+		return "/faq"
+	case ButtonStatus:
+		return "/status"
+	case ButtonOperator:
+		return "/operator"
+	case ButtonCancel:
+		return "/cancel"
+	}
+	fields := strings.Fields(m.Text)
+	if len(fields) == 0 || !strings.HasPrefix(fields[0], "/") {
+		return ""
+	}
+	command, _, _ := strings.Cut(fields[0], "@")
+	return command
 }
 
 // Greeting возвращает приветствие бота или стандартное, если оно не задано.
@@ -107,4 +143,59 @@ type Repository interface {
 	// (Telegram прислал апдейт повторно).
 	AddMessage(ctx context.Context, tenantID uuid.UUID, m Message) (saved Message, added bool, err error)
 	GetMessage(ctx context.Context, tenantID, conversationID uuid.UUID, id int64) (Message, error)
+	ReceiveTelegram(ctx context.Context, tenantID, botID uuid.UUID, chatID, messageID int64) (bool, error)
+	LockConversation(ctx context.Context, tenantID, id uuid.UUID) (Conversation, error)
+	ListConversations(context.Context, uuid.UUID, Filter) ([]Summary, error)
+	ListMessages(context.Context, uuid.UUID, uuid.UUID, int64, int32) ([]Message, error)
+	TakeConversation(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
+	SetStatus(context.Context, Conversation, kernel.ConversationStatus, time.Time) (bool, error)
+	ListInactive(context.Context, time.Time) ([]Key, error)
+}
+
+type Filter struct {
+	Status        kernel.ConversationStatus
+	BotID         uuid.NullUUID
+	Query         string
+	Offset, Limit int32
+}
+
+type Summary struct {
+	Conversation
+	Username  string `json:"username"`
+	FirstName string `json:"first_name"`
+	LastName  string `json:"last_name"`
+}
+
+type Key struct{ TenantID, ID uuid.UUID }
+
+// SplitText respects Telegram's limit without discarding the tail. It counts
+// supplementary Unicode characters conservatively as two UTF-16 code units.
+func SplitText(text string) []string {
+	parts := make([]string, 0, 1)
+	for len(text) > 0 {
+		units, end, boundary := 0, len(text), 0
+		for i, r := range text {
+			width := 1
+			if r > 0xffff {
+				width = 2
+			}
+			if units+width > MaxTextLen {
+				end = i
+				if boundary > 0 {
+					end = boundary
+				}
+				break
+			}
+			units += width
+			if units >= MaxTextLen/2 && (r == '\n' || r == ' ') {
+				boundary = i + 1
+			}
+		}
+		part := strings.TrimSpace(text[:end])
+		if part != "" {
+			parts = append(parts, part)
+		}
+		text = text[end:]
+	}
+	return parts
 }

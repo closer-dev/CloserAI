@@ -1,6 +1,7 @@
 package api
 
 import (
+	"closerai/internal/kernel/channel"
 	"context"
 	"errors"
 	"net/http"
@@ -38,8 +39,10 @@ func (i *inbox) Deliver(_ context.Context, m domain.Inbound) error {
 
 type noAPI struct{}
 
-func (noAPI) SendMessage(context.Context, string, int64, string) (int64, error) { return 0, nil }
-func (noAPI) SendTyping(context.Context, string, int64) error                   { return nil }
+func (noAPI) SendMessage(context.Context, string, int64, string, ...channel.Presentation) (int64, error) {
+	return 0, nil
+}
+func (noAPI) SendTyping(context.Context, string, int64) error { return nil }
 
 const update = `{"update_id":1,"message":{"message_id":3,"date":1700000000,
 	"chat":{"id":9,"type":"private"},"from":{"id":9,"is_bot":false,"first_name":"Аня"},"text":"здравствуйте"}}`

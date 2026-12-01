@@ -13,8 +13,10 @@ import (
 
 	"closerai/internal/kernel"
 	"closerai/internal/platform/eventbus"
+	"closerai/internal/platform/jobs"
 	"closerai/internal/telegram/api"
 	"closerai/internal/telegram/app"
+	"closerai/internal/telegram/infra/incoming"
 	"closerai/internal/telegram/infra/polling"
 	"closerai/internal/telegram/infra/tgapi"
 )
@@ -22,7 +24,9 @@ import (
 type Deps struct {
 	Bots   app.BotDirectory
 	Inbox  app.Inbox
+	Inline app.InlineSearch
 	Events *eventbus.Bus
+	Jobs   *jobs.Queue
 	Log    *slog.Logger
 
 	Mode string // TG_MODE: webhook | polling
@@ -35,6 +39,7 @@ type Module struct {
 	Service *app.Service
 	*api.Handler
 
+	client *tgapi.Client
 	poller *polling.Manager // nil в режиме webhook
 }
 
@@ -43,11 +48,15 @@ func New(d Deps) (*Module, error) {
 		d.Log = slog.Default()
 	}
 	client := tgapi.NewClient(d.APIURL)
-	svc, err := app.NewService(app.Deps{Bots: d.Bots, Inbox: d.Inbox, API: client, Log: d.Log})
+	var webhookInbox app.Inbox
+	if d.Jobs != nil {
+		webhookInbox = incoming.Register(d.Jobs, d.Inbox)
+	}
+	svc, err := app.NewService(app.Deps{Bots: d.Bots, Inbox: d.Inbox, WebhookInbox: webhookInbox, Inline: d.Inline, API: client, Log: d.Log})
 	if err != nil {
 		return nil, err
 	}
-	m := &Module{Service: svc, Handler: api.NewHandler(svc)}
+	m := &Module{Service: svc, Handler: api.NewHandler(svc), client: client}
 
 	if d.Mode == "polling" {
 		m.poller = polling.NewManager(svc, client, d.Log)
@@ -75,4 +84,8 @@ func (m *Module) Stop() {
 	if m.poller != nil {
 		m.poller.Stop()
 	}
+}
+
+func (m *Module) SetupSupportProfile(ctx context.Context, token string) error {
+	return m.client.SetupSupportProfile(ctx, token)
 }

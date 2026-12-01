@@ -6,6 +6,7 @@ package sqlcgen
 
 import (
 	"context"
+	"time"
 )
 
 type Querier interface {
@@ -17,9 +18,16 @@ type Querier interface {
 	// Повтор того же сообщения Telegram (messages_tg_message_idx) ничего не
 	// вставляет и не возвращает строк.
 	InsertMessage(ctx context.Context, arg InsertMessageParams) (Message, error)
+	ListConversations(ctx context.Context, arg ListConversationsParams) ([]ListConversationsRow, error)
+	ListInactiveConversations(ctx context.Context, lastMessageAt time.Time) ([]ListInactiveConversationsRow, error)
+	ListMessages(ctx context.Context, arg ListMessagesParams) ([]Message, error)
+	LockConversation(ctx context.Context, arg LockConversationParams) (LockConversationRow, error)
 	// Незакрытый диалог клиента с ботом; строка блокируется до конца транзакции,
 	// чтобы сообщения одного диалога обрабатывались по очереди.
 	LockOpenConversation(ctx context.Context, arg LockOpenConversationParams) (LockOpenConversationRow, error)
+	ReceiveTelegramMessage(ctx context.Context, arg ReceiveTelegramMessageParams) (int64, error)
+	SetConversationStatus(ctx context.Context, arg SetConversationStatusParams) (int64, error)
+	TakeConversation(ctx context.Context, arg TakeConversationParams) (int64, error)
 	TouchConversation(ctx context.Context, arg TouchConversationParams) error
 	// Владелец таблиц customers, conversations, messages — контекст conversation.
 	// Запросы панели фильтруют по tenant_id.

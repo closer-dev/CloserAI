@@ -110,7 +110,7 @@ func (q *Queries) GetBot(ctx context.Context, arg GetBotParams) (Bot, error) {
 
 const getBotCredentials = `-- name: GetBotCredentials :one
 
-SELECT id, tenant_id, token_enc, webhook_secret, is_active FROM bots
+SELECT id, tenant_id, token_enc, webhook_secret, is_active, tg_bot_id, username FROM bots
 WHERE id = $1
 `
 
@@ -120,6 +120,8 @@ type GetBotCredentialsRow struct {
 	TokenEnc      []byte
 	WebhookSecret string
 	IsActive      bool
+	TgBotID       int64
+	Username      string
 }
 
 // Системные запросы (без tenant_id) — для контекста telegram.
@@ -132,6 +134,8 @@ func (q *Queries) GetBotCredentials(ctx context.Context, id uuid.UUID) (GetBotCr
 		&i.TokenEnc,
 		&i.WebhookSecret,
 		&i.IsActive,
+		&i.TgBotID,
+		&i.Username,
 	)
 	return i, err
 }
@@ -167,7 +171,7 @@ func (q *Queries) GetBotForUpdate(ctx context.Context, arg GetBotForUpdateParams
 }
 
 const listActiveBotCredentials = `-- name: ListActiveBotCredentials :many
-SELECT id, tenant_id, token_enc, webhook_secret, is_active FROM bots
+SELECT id, tenant_id, token_enc, webhook_secret, is_active, tg_bot_id, username FROM bots
 WHERE is_active
 ORDER BY created_at
 `
@@ -178,6 +182,8 @@ type ListActiveBotCredentialsRow struct {
 	TokenEnc      []byte
 	WebhookSecret string
 	IsActive      bool
+	TgBotID       int64
+	Username      string
 }
 
 func (q *Queries) ListActiveBotCredentials(ctx context.Context) ([]ListActiveBotCredentialsRow, error) {
@@ -195,6 +201,8 @@ func (q *Queries) ListActiveBotCredentials(ctx context.Context) ([]ListActiveBot
 			&i.TokenEnc,
 			&i.WebhookSecret,
 			&i.IsActive,
+			&i.TgBotID,
+			&i.Username,
 		); err != nil {
 			return nil, err
 		}

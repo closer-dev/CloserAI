@@ -39,11 +39,11 @@ function Layout() {
   const navigate = useNavigate();
 
   return (
-    <div className="flex min-h-screen bg-gray-50 text-gray-900">
-      <aside className="flex w-56 flex-col border-r bg-white p-4">
+    <div className="flex min-h-screen flex-col bg-gray-50 text-gray-900 md:flex-row">
+      <aside className="flex flex-col border-b bg-white p-4 md:w-56 md:shrink-0 md:border-r md:border-b-0">
         <div className="text-lg font-semibold">CloserAI</div>
         <div className="mb-6 truncate text-xs text-gray-500">{tenant.data?.name}</div>
-        <nav className="flex flex-col gap-1">
+        <nav className="flex flex-wrap gap-1 md:flex-col">
           {nav.map((item) => (
             <NavLink
               key={item.to}
@@ -57,7 +57,7 @@ function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="mt-auto border-t pt-4 text-sm">
+        <div className="mt-4 border-t pt-4 text-sm md:mt-auto">
           <div className="truncate font-medium">{me.data?.name}</div>
           <div className="mb-2 truncate text-xs text-gray-500">{me.data?.email}</div>
           <button
@@ -69,7 +69,7 @@ function Layout() {
           </button>
         </div>
       </aside>
-      <main className="flex-1 p-6">
+      <main className="min-w-0 flex-1 p-4 md:p-6">
         <Routes>
           <Route path="/" element={<ConversationsPage />} />
           <Route path="/knowledge" element={<KnowledgePage />} />

@@ -42,10 +42,10 @@ WHERE tenant_id = $1 AND id = $2;
 -- Системные запросы (без tenant_id) — для контекста telegram.
 
 -- name: GetBotCredentials :one
-SELECT id, tenant_id, token_enc, webhook_secret, is_active FROM bots
+SELECT id, tenant_id, token_enc, webhook_secret, is_active, tg_bot_id, username FROM bots
 WHERE id = $1;
 
 -- name: ListActiveBotCredentials :many
-SELECT id, tenant_id, token_enc, webhook_secret, is_active FROM bots
+SELECT id, tenant_id, token_enc, webhook_secret, is_active, tg_bot_id, username FROM bots
 WHERE is_active
 ORDER BY created_at;

@@ -129,6 +129,8 @@ type TelegramIdentity struct {
 // Credentials — всё, что нужно контексту telegram для работы с ботом.
 // Содержит расшифрованный токен: не логировать и не отдавать в API.
 type Credentials struct {
+	TgBotID       int64
+	Username      string
 	BotID         uuid.UUID
 	TenantID      uuid.UUID
 	Token         string

@@ -1,0 +1,7 @@
+.git
+.env
+.env.*
+!.env.example
+web/node_modules
+bin
+tmp
