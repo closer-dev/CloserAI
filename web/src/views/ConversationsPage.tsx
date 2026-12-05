@@ -3,9 +3,9 @@
 import { useState } from "react";
 import { ArrowLeft, ArrowRight, Bot, CheckCircle2, ChevronRight, Clock3, Headphones, MessagesSquare, Search, Send, UserRound } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useMe } from "../api/auth";
+import { useMe, useUsers } from "../api/auth";
 import { useBots } from "../api/bots";
-import { api, post } from "../api/client";
+import { api, ApiError, post } from "../api/client";
 import Sources, { type Source } from "../components/Sources";
 import PageHeading from "../components/PageHeading";
 
@@ -129,7 +129,7 @@ export default function ConversationsPage() {
           {list.data?.items.length === 0 && <p className="panel-feedback">Диалогов по этим фильтрам пока нет.</p>}
           <ul className="inbox-rows">
             {list.data?.items.map((item) => (
-              <li key={item.id}>
+              <li key={item.id} data-status={item.status}>
                 <button type="button" aria-pressed={selected?.id === item.id} onClick={() => { select(item.id); setDetailOnMobile(true); }}>
                   <Avatar item={item} />
                   <span className="inbox-row-text"><strong>{title(item)}</strong><Status value={item.status} /></span>
@@ -174,6 +174,9 @@ function Chat({ selected, onBack }: { selected: Conversation; onBack: () => void
     refetchInterval: 2500,
   });
   const conv = chat.data?.conversation;
+  const assignee = conv?.status === "operator" ? conv.assigned_user_id : null;
+  const team = useUsers(!!assignee && assignee !== me.data?.id);
+  const assigneeName = assignee === me.data?.id ? "Вы ведёте диалог" : team.data?.find((person) => person.id === assignee)?.name;
   const manage = me.data?.role === "owner" || !conv?.assigned_user_id || conv.assigned_user_id === me.data?.id;
   const refresh = () => Promise.all([
     cache.invalidateQueries({ queryKey: ["conversations"] }),
@@ -205,6 +208,7 @@ function Chat({ selected, onBack }: { selected: Conversation; onBack: () => void
           <h2>{title(selected)}</h2>
           <div className="chat-tags">
             <Status value={conv?.status ?? selected.status} />
+            {assignee && assigneeName && <span className="assignee-name">{assigneeName}</span>}
             {selected.demo && <span className="status-pill tone-neutral">Демо-диалог</span>}
           </div>
         </div>
@@ -225,7 +229,7 @@ function Chat({ selected, onBack }: { selected: Conversation; onBack: () => void
           </article>
         ))}
       </div>
-      {(chat.error || update.error || send.error || previous.error) && <p className="panel-feedback error" role="alert">{(chat.error || update.error || send.error || previous.error)?.message}</p>}
+      {(chat.error || update.error || send.error || previous.error) && <p className="panel-feedback error" role="alert">{update.error instanceof ApiError && update.error.status === 409 && update.variables === "take" ? "Диалог уже взял другой оператор." : (chat.error || update.error || send.error || previous.error)?.message}</p>}
       {conv?.status === "operator" && manage && (
         <form className="chat-compose" onSubmit={(event) => { event.preventDefault(); if (text.trim()) send.mutate(); }}>
           <textarea aria-label="Ответ клиенту" placeholder={selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} onChange={(event) => setText(event.target.value)} rows={2} maxLength={16000} className={control} />

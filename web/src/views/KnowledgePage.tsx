@@ -1,12 +1,13 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { BookOpen, FileText, FlaskConical, UploadCloud } from "lucide-react";
+import { useState } from "react";
+import { BookOpen, FileText, FlaskConical, LoaderCircle } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../api/auth";
 import { useBots } from "../api/bots";
 import { api, del, patch, post } from "../api/client";
 import Sources, { type Source } from "../components/Sources";
+import DocumentUpload from "../components/DocumentUpload";
 import PageHeading from "../components/PageHeading";
 
 const statuses = {
@@ -37,7 +38,6 @@ export default function KnowledgePage() {
   const owner = me.data?.role === "owner";
   const cache = useQueryClient();
   const bots = useBots();
-  const [file, setFile] = useState<File | null>(null);
   const [botID, setBotID] = useState("");
   const [question, setQuestion] = useState("");
   const documents = useQuery({
@@ -59,13 +59,6 @@ export default function KnowledgePage() {
     mutationFn: () => post<Answer>("/rag/test", { question: question.trim(), ...(botID ? { bot_id: botID } : {}) }),
   });
 
-  function submitFile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!file) return;
-    const form = event.currentTarget;
-    upload.mutate(new FormData(form), { onSuccess: () => { form.reset(); setFile(null); } });
-  }
-
   return (
     <div className="page-wrap">
       <PageHeading section="Источники" title="База знаний" description="Управляйте документами, по которым отвечает бот, и проверяйте его ответы." icon={BookOpen} />
@@ -73,15 +66,7 @@ export default function KnowledgePage() {
         <section className="panel content-card">
           <div className="card-heading"><span className="summary-icon tone-violet"><FileText size={20} aria-hidden /></span><div><h2>Документы</h2><p>{documents.data ? `Готово к поиску: ${documents.data.filter((doc) => doc.status === "ready").length} из ${documents.data.length}` : "Файлы рабочего пространства"}</p></div></div>
           {owner && (
-            <form onSubmit={submitFile} className="upload-zone">
-              <label className="upload-label" htmlFor="knowledge-file"><UploadCloud size={19} aria-hidden />Выбрать документ</label>
-              <p className="mb-3 text-xs text-slate-500">PDF, TXT, MD или DOCX · до 10 МБ</p>
-              <input id="knowledge-file" name="file" type="file" accept=".pdf,.txt,.md,.docx" onChange={(event) => setFile(event.target.files?.[0] ?? null)} className="block w-full text-sm file:mr-3 file:rounded-lg file:border-0 file:bg-white file:px-3 file:py-2 file:font-medium" />
-              <button disabled={!file || file.size > 10 * 1024 * 1024 || upload.isPending} className="button button-primary mt-3">
-                {upload.isPending ? "Загружаем…" : "Загрузить"}
-              </button>
-              {file && file.size > 10 * 1024 * 1024 && <p className="mt-2 text-sm text-rose-700" role="alert">Файл больше 10 МБ.</p>}
-            </form>
+            <DocumentUpload pending={upload.isPending} onUpload={(body, done) => upload.mutate(body, { onSuccess: done })} />
           )}
           {(upload.error || remove.error || publication.error || documents.error) && <p className="my-3 text-sm text-rose-700" role="alert">{(upload.error || remove.error || publication.error || documents.error)?.message}</p>}
           {documents.isPending && <p className="mt-4 text-sm text-slate-500">Загружаем список…</p>}
@@ -135,6 +120,7 @@ export default function KnowledgePage() {
                 <textarea maxLength={4096} required rows={3} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Сколько занимает доставка?" className="control resize-y font-normal" />
               </label>
               <button disabled={test.isPending || !question.trim()} className="button button-primary w-fit">
+                {test.isPending && <LoaderCircle size={16} className="pending-spinner" aria-hidden />}
                 {test.isPending ? "Бот ищет ответ…" : "Проверить"}
               </button>
             </form>

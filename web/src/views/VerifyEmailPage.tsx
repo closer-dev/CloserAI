@@ -7,7 +7,7 @@ import { z } from "zod";
 import { useRouter } from "next/navigation";
 import { SessionRedirect, SessionStatus, useReturnPath } from "../components/RequireAuth";
 import { useLogout, useMe, useResendCode, useVerifyEmail } from "../api/auth";
-import Field from "../components/Field";
+import CodeField from "../components/CodeField";
 import AuthFrame from "../components/AuthFrame";
 import SubmitButton from "../components/SubmitButton";
 
@@ -52,16 +52,8 @@ export default function VerifyEmailPage() {
         </p>
 
         <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-          <Field
-            label="Код из письма"
-            inputMode="numeric"
-            autoComplete="one-time-code"
-            maxLength={6}
-            autoFocus
-            {...register("code")}
-            error={formState.errors.code?.message}
-          />
-          {verify.error && <p className="text-sm text-red-600">{verify.error.message}</p>}
+          <CodeField registration={register("code")} error={formState.errors.code?.message} />
+          {verify.error && <p role="alert" className="text-sm text-red-600">{verify.error.message}</p>}
           <SubmitButton pending={verify.isPending}>Подтвердить</SubmitButton>
         </form>
 

@@ -14,6 +14,9 @@ export default function PageHeading({ section, title, description, icon: Icon, c
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
+      <div className="heading-weave" aria-hidden="true">
+        {Array.from({ length: 14 }, (_, i) => <i key={i} style={{ transform: `translateX(${i * 7}px) rotate(${i * 4 - 40}deg)` }} />)}
+      </div>
       {children}
     </header>
   );

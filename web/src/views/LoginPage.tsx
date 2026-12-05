@@ -37,7 +37,7 @@ export default function LoginPage() {
     <AuthFrame>
       <h1>{mode === "login" ? "Вход в CloserAI" : "Создать компанию"}</h1>
       <p className="auth-description">{mode === "login" ? "Войдите в рабочее пространство поддержки." : "Настройте пространство для своей команды."}</p>
-      <div className="auth-switch" aria-label="Тип доступа">
+      <div className="auth-switch" data-mode={mode} aria-label="Тип доступа">
         {(["login", "register"] as const).map((value) => (
           <button key={value} type="button" onClick={() => setMode(value)} aria-pressed={mode === value}>
             {value === "login" ? "Вход" : "Регистрация"}
@@ -59,7 +59,7 @@ function LoginForm({ to }: { to: string }) {
 
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
-      <Field label="Email" type="email" autoComplete="email" {...register("email")} error={formState.errors.email?.message} />
+      <Field label="Email" type="email" placeholder="name@company.ru" autoComplete="email" {...register("email")} error={formState.errors.email?.message} />
       <div className="password-field">
         <Field label="Пароль" type={visible ? "text" : "password"} autoComplete="current-password"
           {...register("password")} error={formState.errors.password?.message} />
@@ -86,7 +86,7 @@ function RegisterForm({ to }: { to: string }) {
     <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
       <Field label="Компания" {...register("company_name")} error={e.company_name?.message} />
       <Field label="Ваше имя" autoComplete="name" {...register("name")} error={e.name?.message} />
-      <Field label="Email" type="email" autoComplete="email" {...register("email")} error={e.email?.message} />
+      <Field label="Email" type="email" placeholder="name@company.ru" autoComplete="email" {...register("email")} error={e.email?.message} />
       <Field
         label="Пароль"
         type="password"

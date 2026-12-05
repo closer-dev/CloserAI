@@ -94,8 +94,8 @@ export function useResendCode() {
   return useMutation({ mutationFn: () => post<void>("/auth/resend") });
 }
 
-export function useUsers() {
-  return useQuery({ queryKey: ["users"], queryFn: () => api<User[]>("/users") });
+export function useUsers(enabled = true) {
+  return useQuery({ queryKey: ["users"], queryFn: () => api<User[]>("/users"), enabled });
 }
 
 export function useCreateUser() {

@@ -20,6 +20,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
+    if (res.status === 403 && body.error === "email не подтверждён" && window.location.pathname !== "/verify/") {
+      window.location.replace("/verify/?next=" + encodeURIComponent(window.location.pathname));
+    }
     throw new ApiError(res.status, body.error ?? `HTTP ${res.status}`);
   }
   if (res.status === 204) return undefined as T;

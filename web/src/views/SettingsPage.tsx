@@ -2,7 +2,7 @@
 
 import { Bot as BotIcon, Plus, SquareArrowOutUpRight } from "lucide-react";
 import PageHeading from "../components/PageHeading";
-import { useState, type Ref, type TextareaHTMLAttributes } from "react";
+import { useId, useState, type Ref, type TextareaHTMLAttributes } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -95,7 +95,7 @@ function ConnectForm({ first }: { first: boolean }) {
         <li>Скопируйте токен, который пришлёт BotFather, и вставьте его сюда.</li>
       </ol>
       <Field
-        label="Токен бота"
+        label="Токен бота" type="password"
         placeholder="123456789:AA…"
         autoComplete="off"
         spellCheck={false}
@@ -172,7 +172,7 @@ function ToggleActive({ bot }: { bot: Bot }) {
 
 function SettingsForm({ bot, editable }: { bot: Bot; editable: boolean }) {
   const update = useUpdateBot(bot.id);
-  const { register, handleSubmit, formState, reset } = useForm({
+  const { register, handleSubmit, formState, reset, watch } = useForm({
     resolver: zodResolver(settings),
     values: {
       system_prompt: bot.system_prompt,
@@ -201,19 +201,14 @@ function SettingsForm({ bot, editable }: { bot: Bot; editable: boolean }) {
           {...register("system_prompt")}
           error={e.system_prompt?.message}
         />
-        <div className="max-w-xs">
-          <Field
-            label="Порог передачи оператору"
-            type="number"
-            step="0.05"
-            min="0"
-            max="1"
-            {...register("handoff_threshold", { valueAsNumber: true })}
-            error={e.handoff_threshold?.message}
-          />
-          <p className="mt-1 text-xs text-gray-500">
-            От 0 до 1. Чем выше, тем чаще бот передаёт вопрос оператору, если не уверен в ответе.
-          </p>
+        <div className="threshold-control">
+          <label htmlFor={bot.id + "-threshold"}>Порог передачи оператору
+            <output htmlFor={bot.id + "-threshold"}>{watch("handoff_threshold").toLocaleString("ru-RU")}</output>
+          </label>
+          <input id={bot.id + "-threshold"} type="range" min="0" max="1" step="0.01"
+            aria-describedby={bot.id + "-threshold-hint"}
+            {...register("handoff_threshold", { valueAsNumber: true })} />
+          <p id={bot.id + "-threshold-hint"}>Чем выше порог, тем чаще бот приглашает оператора, когда в базе знаний мало подходящей информации.</p>
         </div>
       </fieldset>
       {editable && (
@@ -237,7 +232,7 @@ function ReplaceToken({ bot }: { bot: Bot }) {
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="text-sm text-gray-600 hover:text-gray-900">
-        Сменить токен
+        <span aria-hidden="true">•••• ••••　</span>Сменить токен
       </button>
     );
   }
@@ -257,7 +252,7 @@ function ReplaceToken({ bot }: { bot: Bot }) {
         Если токен отозван командой <code>/revoke</code> в @BotFather, вставьте новый токен этого же бота.
       </p>
       <Field
-        label="Новый токен"
+        label="Новый токен" type="password"
         autoComplete="off"
         spellCheck={false}
         {...register("token")}
@@ -306,17 +301,14 @@ interface TextAreaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
 }
 
 function TextArea({ label, hint, error, ...input }: TextAreaProps) {
+  const id = useId();
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium text-gray-700">{label}</span>
-      {hint && <span className="text-xs text-gray-500">{hint}</span>}
-      <textarea
-        {...input}
-        className={`rounded border px-3 py-2 outline-none focus:ring-2 focus:ring-gray-900/20 disabled:bg-gray-50 ${
-          error ? "border-red-500" : "border-gray-300"
-        }`}
-      />
-      {error && <span className="text-xs text-red-600">{error}</span>}
-    </label>
+    <div className="form-field">
+      <label htmlFor={id}>{label}</label>
+      {hint && <span id={id + "-hint"} className="text-xs text-gray-500">{hint}</span>}
+      <textarea {...input} id={id} className="control resize-y" aria-invalid={!!error}
+        aria-describedby={[hint && id + "-hint", error && id + "-error"].filter(Boolean).join(" ") || undefined} />
+      {error && <span id={id + "-error"} className="error text-xs">{error}</span>}
+    </div>
   );
 }
