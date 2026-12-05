@@ -62,6 +62,7 @@ type Conversation struct {
 	BotID          uuid.UUID                 `json:"bot_id"`
 	CustomerID     uuid.UUID                 `json:"customer_id"`
 	ChatID         int64                     `json:"-"` // куда отправлять ответы (личный чат = tg id клиента)
+	Demo           bool                      `json:"demo,omitempty"` // синтетический клиент с отрицательным идентификатором
 	Status         kernel.ConversationStatus `json:"status"`
 	AssignedUserID uuid.NullUUID             `json:"assigned_user_id"`
 	LastMessageAt  time.Time                 `json:"last_message_at"`

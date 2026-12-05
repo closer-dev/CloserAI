@@ -150,6 +150,7 @@ func conversationFromRow(row sqlcgen.GetConversationRow) domain.Conversation {
 		BotID:          row.BotID,
 		CustomerID:     row.CustomerID,
 		ChatID:         row.ChatID,
+		Demo:           row.ChatID < 0,
 		Status:         kernel.ConversationStatus(row.Status),
 		AssignedUserID: row.AssignedUserID,
 		LastMessageAt:  row.LastMessageAt,
@@ -202,7 +203,7 @@ func (r *Repository) ListConversations(ctx context.Context, tenantID uuid.UUID, 
 	for _, row := range rows {
 		convs = append(convs, domain.Summary{Conversation: domain.Conversation{
 			ID: row.ID, TenantID: row.TenantID, BotID: row.BotID, CustomerID: row.CustomerID,
-			ChatID: row.ChatID, Status: kernel.ConversationStatus(row.Status), AssignedUserID: row.AssignedUserID,
+			ChatID: row.ChatID, Demo: row.ChatID < 0, Status: kernel.ConversationStatus(row.Status), AssignedUserID: row.AssignedUserID,
 			LastMessageAt: row.LastMessageAt, CreatedAt: row.CreatedAt, ClosedAt: row.ClosedAt,
 		}, Username: row.Username, FirstName: row.FirstName, LastName: row.LastName})
 	}

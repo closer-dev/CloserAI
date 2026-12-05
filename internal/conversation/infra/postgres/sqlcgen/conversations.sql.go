@@ -239,8 +239,10 @@ func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsPa
 }
 
 const listInactiveConversations = `-- name: ListInactiveConversations :many
-SELECT tenant_id, id FROM conversations WHERE status <> 'closed' AND last_message_at < $1
-ORDER BY last_message_at LIMIT 100
+SELECT c.tenant_id, c.id FROM conversations c
+JOIN customers cu ON cu.id = c.customer_id
+WHERE c.status <> 'closed' AND c.last_message_at < $1 AND cu.tg_user_id > 0
+ORDER BY c.last_message_at LIMIT 100
 `
 
 type ListInactiveConversationsRow struct {

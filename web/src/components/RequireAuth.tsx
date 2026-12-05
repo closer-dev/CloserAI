@@ -1,24 +1,36 @@
-import type { ReactNode } from "react";
-import { Navigate, useLocation } from "react-router";
+"use client";
+
+import { useEffect, type ReactNode } from "react";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useMe } from "../api/auth";
 
-// Пускает дальше только вошедших пользователей с подтверждённым email.
-// Не вошедших отправляет на /login, неподтверждённых — на /verify.
+export function SessionRedirect({ href }: { href: string }) {
+  const router = useRouter();
+  useEffect(() => { router.replace(href); }, [router, href]);
+  return <SessionStatus />;
+}
+
+export function SessionStatus({ children = "Открываем CloserAI…" }: { children?: ReactNode }) {
+  return <div className="session-status" role="status">{children}</div>;
+}
+
+export function useReturnPath() {
+  const path = useSearchParams().get("next");
+  const knownRoutes = ["/knowledge", "/settings", "/team"];
+  const normalized = path?.replace(/\/$/, "") ?? "";
+  return knownRoutes.includes(normalized) ? normalized + "/" : "/";
+}
+
 export default function RequireAuth({ children }: { children: ReactNode }) {
   const me = useMe();
-  const location = useLocation();
+  const pathname = usePathname();
+  const returnTo = pathname === "/" ? "" : `?next=${encodeURIComponent(pathname)}`;
 
-  if (me.isPending) {
-    return <div className="p-6 text-sm text-gray-500">Загрузка…</div>;
-  }
+  if (me.isPending) return <SessionStatus />;
   if (me.isError) {
-    return <div className="p-6 text-sm text-red-600">Не удалось связаться с сервером: {me.error.message}</div>;
+    return <SessionStatus>Не удалось загрузить сессию. <button onClick={() => me.refetch()}>Повторить</button></SessionStatus>;
   }
-  if (!me.data) {
-    return <Navigate to="/login" replace state={{ from: location.pathname }} />;
-  }
-  if (!me.data.email_verified) {
-    return <Navigate to="/verify" replace state={{ from: location.pathname }} />;
-  }
+  if (!me.data) return <SessionRedirect href={`/login/${returnTo}`} />;
+  if (!me.data.email_verified) return <SessionRedirect href={`/verify/${returnTo}`} />;
   return children;
 }

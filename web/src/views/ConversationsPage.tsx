@@ -1,0 +1,239 @@
+"use client";
+
+import { useState } from "react";
+import { ArrowLeft, ArrowRight, Bot, CheckCircle2, ChevronRight, Clock3, Headphones, MessagesSquare, Search, Send, UserRound } from "lucide-react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMe } from "../api/auth";
+import { useBots } from "../api/bots";
+import { api, post } from "../api/client";
+import Sources, { type Source } from "../components/Sources";
+import PageHeading from "../components/PageHeading";
+
+const statuses = {
+  bot: ["Отвечает бот", "green"],
+  waiting_operator: ["Ждёт специалиста", "amber"],
+  operator: ["У специалиста", "violet"],
+  closed: ["Закрыт", "neutral"],
+};
+const senders = { customer: "Клиент", bot: "Бот", operator: "Специалист", system: "Система" };
+
+interface Conversation {
+  id: string;
+  demo?: boolean;
+  bot_id: string;
+  username?: string;
+  first_name?: string;
+  last_name?: string;
+  status: keyof typeof statuses;
+  assigned_user_id: string | null;
+  last_message_at: string;
+}
+
+interface Message {
+  id: number;
+  sender: keyof typeof senders;
+  text: string;
+  sources?: Source[];
+  created_at: string;
+}
+
+const date = new Intl.DateTimeFormat("ru", { dateStyle: "short", timeStyle: "short" });
+const title = (item: Conversation) => [item.first_name, item.last_name].filter(Boolean).join(" ") || (item.username ? "@" + item.username : "Клиент Telegram");
+const control = "control";
+const action = "button button-secondary";
+
+type ConversationList = { items: Conversation[]; has_more: boolean };
+const summary = [
+  { status: "waiting_operator", label: "В очереди", icon: Clock3, tone: "amber" },
+  { status: "bot", label: "Отвечает бот", icon: Bot, tone: "violet" },
+  { status: "operator", label: "У специалиста", icon: Headphones, tone: "green" },
+  { status: "closed", label: "Закрыты", icon: CheckCircle2, tone: "neutral" },
+] as const;
+
+function initials(item: Conversation) {
+  return item.first_name ? [item.first_name, item.last_name].filter(Boolean).map((part) => part?.[0]).join("").toUpperCase() : "";
+}
+
+function Avatar({ item }: { item: Conversation }) {
+  return <span className="conversation-avatar" aria-hidden>{initials(item) || <UserRound size={17} />}</span>;
+}
+
+export default function ConversationsPage() {
+  const [status, setStatus] = useState("");
+  const [bot, setBot] = useState("");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [selection, select] = useState<string | null>(null);
+  const [detailOnMobile, setDetailOnMobile] = useState(false);
+  const bots = useBots();
+  const params = new URLSearchParams({ status, q: search.trim(), page: String(page) });
+  if (bot) params.set("bot_id", bot);
+  const list = useQuery({
+    queryKey: ["conversations", params.toString()],
+    queryFn: () => api<ConversationList>("/conversations?" + params),
+    refetchInterval: 3500,
+  });
+  const counts = useQuery({
+    queryKey: ["conversations", "summary", bot],
+    queryFn: () => Promise.all(summary.map(async (item) => {
+      const query = new URLSearchParams({ status: item.status });
+      if (bot) query.set("bot_id", bot);
+      const data = await api<ConversationList>("/conversations?" + query);
+      return String(data.items.length) + (data.has_more ? "+" : "");
+    })),
+    refetchInterval: 12000,
+  });
+  const selected = list.data?.items.find((item) => item.id === selection) ?? list.data?.items[0];
+
+  function filterBy(value: string) {
+    setStatus(value);
+    setPage(1);
+    setDetailOnMobile(false);
+  }
+
+  return (
+    <div className="page-wrap">
+      <PageHeading section="Поддержка" title="Диалоги" description="Следите за ответами бота и подключайтесь, когда клиенту нужен специалист." icon={Headphones} />
+      <div className="summary-grid" aria-label="Сводка по диалогам">
+        {summary.map(({ status: value, label, icon: Icon, tone }, index) => (
+          <button key={value} type="button" className="summary-card" aria-pressed={status === value}
+            onClick={() => filterBy(status === value ? "" : value)}>
+            <span className={`summary-icon tone-${tone}`}><Icon size={18} aria-hidden /></span>
+            <span className="summary-content"><strong>{counts.data?.[index] ?? "—"}</strong><span>{label}</span></span>
+            <ArrowRight className="summary-arrow" size={16} aria-hidden />
+          </button>
+        ))}
+      </div>
+      <div className="inbox" data-mobile-detail={detailOnMobile && !!selected}>
+        <section aria-label="Список диалогов" className="panel inbox-list">
+          <div className="inbox-tools">
+            <h2>Входящие</h2>
+            <label className="search-control">
+              <Search size={17} aria-hidden />
+              <input aria-label="Поиск диалога" placeholder="Имя, ник или сообщение" value={search}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }} maxLength={200} />
+            </label>
+            <div className="inbox-filters">
+              <select aria-label="Статус" className={control} value={status} onChange={(event) => filterBy(event.target.value)}>
+                <option value="">Все статусы</option>
+                {Object.entries(statuses).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <select aria-label="Бот" className={control} value={bot} onChange={(event) => { setBot(event.target.value); setPage(1); }}>
+                <option value="">Все боты</option>
+                {bots.data?.map((item) => <option key={item.id} value={item.id}>@{item.username}</option>)}
+              </select>
+            </div>
+          </div>
+          {list.error && <p className="panel-feedback error" role="alert">{list.error.message}</p>}
+          {list.isPending && <p className="panel-feedback">Загружаем диалоги…</p>}
+          {list.data?.items.length === 0 && <p className="panel-feedback">Диалогов по этим фильтрам пока нет.</p>}
+          <ul className="inbox-rows">
+            {list.data?.items.map((item) => (
+              <li key={item.id}>
+                <button type="button" aria-pressed={selected?.id === item.id} onClick={() => { select(item.id); setDetailOnMobile(true); }}>
+                  <Avatar item={item} />
+                  <span className="inbox-row-text"><strong>{title(item)}</strong><Status value={item.status} /></span>
+                  <span className="inbox-row-date">{date.format(new Date(item.last_message_at))}</span>
+                  <ChevronRight className="inbox-chevron" size={15} aria-hidden />
+                </button>
+              </li>
+            ))}
+          </ul>
+          {(page > 1 || list.data?.has_more) && <div className="inbox-pagination">
+            <button disabled={page === 1} onClick={() => setPage(page - 1)} className={action}>Назад</button>
+            <span>Страница {page}</span>
+            <button disabled={!list.data?.has_more} onClick={() => setPage(page + 1)} className={action}>Далее</button>
+          </div>}
+        </section>
+
+        {selected ? <Chat key={selected.id} selected={selected} onBack={() => setDetailOnMobile(false)} /> : (
+          <section className="panel inbox-detail inbox-empty">
+            <span className="summary-icon tone-violet"><MessagesSquare size={22} aria-hidden /></span>
+            <h2>Переписка</h2>
+            <p>Выберите диалог из списка.</p>
+          </section>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Status({ value }: { value: keyof typeof statuses }) {
+  return <span className={`status-pill tone-${statuses[value][1]}`}>{statuses[value][0]}</span>;
+}
+
+function Chat({ selected, onBack }: { selected: Conversation; onBack: () => void }) {
+  const me = useMe();
+  const cache = useQueryClient();
+  const [text, setText] = useState("");
+  const [older, setOlder] = useState<Message[]>([]);
+  const path = "/conversations/" + selected.id;
+  const chat = useQuery({
+    queryKey: ["conversation", selected.id],
+    queryFn: () => api<{ conversation: Conversation; messages: Message[] }>(path),
+    refetchInterval: 2500,
+  });
+  const conv = chat.data?.conversation;
+  const manage = me.data?.role === "owner" || !conv?.assigned_user_id || conv.assigned_user_id === me.data?.id;
+  const refresh = () => Promise.all([
+    cache.invalidateQueries({ queryKey: ["conversations"] }),
+    cache.invalidateQueries({ queryKey: ["conversation", selected.id] }),
+  ]);
+  const update = useMutation({
+    mutationFn: (command: "take" | "release" | "close") => post<void>(path + "/" + command),
+    onSettled: refresh,
+  });
+  const send = useMutation({
+    mutationFn: () => post(path + "/messages", { text: text.trim() }),
+    onSuccess: () => setText(""),
+    onSettled: refresh,
+  });
+  const previous = useMutation({
+    mutationFn: (before: number) => api<{ messages: Message[] }>(path + "?before=" + before),
+    onSuccess: (data) => setOlder((current) => [...data.messages, ...current]),
+  });
+  const all = new Map([...older, ...(chat.data?.messages ?? [])].map((message) => [message.id, message]));
+  const messages = [...all.values()].sort((a, b) => a.id - b.id);
+  const canLoadOlder = previous.data ? previous.data.messages.length === 100 : chat.data?.messages.length === 100;
+
+  return (
+    <section aria-label="Переписка" className="panel inbox-detail">
+      <header className="chat-header">
+        <button type="button" className="icon-button chat-back" onClick={onBack} aria-label="К диалогам"><ArrowLeft size={20} /></button>
+        <Avatar item={selected} />
+        <div className="chat-contact">
+          <h2>{title(selected)}</h2>
+          <div className="chat-tags">
+            <Status value={conv?.status ?? selected.status} />
+            {selected.demo && <span className="status-pill tone-neutral">Демо-диалог</span>}
+          </div>
+        </div>
+        {conv && conv.status !== "closed" && <div className="chat-actions">
+          {conv.status !== "operator" && <button className="button button-primary" disabled={update.isPending} onClick={() => update.mutate("take")}>Взять диалог</button>}
+          {manage && conv.status !== "bot" && <button className={action} disabled={update.isPending} onClick={() => update.mutate("release")}>Вернуть боту</button>}
+          {manage && <button className={action} disabled={update.isPending} onClick={() => update.mutate("close")}>Закрыть</button>}
+        </div>}
+      </header>
+      <div className="chat-messages">
+        {chat.isPending && <p className="panel-feedback">Загружаем переписку…</p>}
+        {canLoadOlder && <button disabled={previous.isPending} onClick={() => previous.mutate(messages[0].id)} className={action}>Ранние сообщения</button>}
+        {messages.map((message) => (
+          <article key={message.id} className={`message message-${message.sender}`}>
+            {message.sender !== "system" && <p className="message-label">{senders[message.sender]} <span>{date.format(new Date(message.created_at))}</span></p>}
+            <p className="message-text">{message.text}</p>
+            <Sources sources={message.sources} />
+          </article>
+        ))}
+      </div>
+      {(chat.error || update.error || send.error || previous.error) && <p className="panel-feedback error" role="alert">{(chat.error || update.error || send.error || previous.error)?.message}</p>}
+      {conv?.status === "operator" && manage && (
+        <form className="chat-compose" onSubmit={(event) => { event.preventDefault(); if (text.trim()) send.mutate(); }}>
+          <textarea aria-label="Ответ клиенту" placeholder={selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} onChange={(event) => setText(event.target.value)} rows={2} maxLength={16000} className={control} />
+          <button disabled={!text.trim() || send.isPending} className="button button-primary">
+            <Send size={15} aria-hidden />{send.isPending ? "Отправляем…" : "Отправить"}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}

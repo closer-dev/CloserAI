@@ -97,5 +97,7 @@ SET status = sqlc.arg(next_status), assigned_user_id = NULL,
 WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id) AND status = sqlc.arg(old_status);
 
 -- name: ListInactiveConversations :many
-SELECT tenant_id, id FROM conversations WHERE status <> 'closed' AND last_message_at < $1
-ORDER BY last_message_at LIMIT 100;
+SELECT c.tenant_id, c.id FROM conversations c
+JOIN customers cu ON cu.id = c.customer_id
+WHERE c.status <> 'closed' AND c.last_message_at < $1 AND cu.tg_user_id > 0
+ORDER BY c.last_message_at LIMIT 100;

@@ -318,11 +318,15 @@ func (s *Service) typingWhile(ctx context.Context, conv domain.Conversation) con
 func (s *Service) deliver(ctx context.Context, conv domain.Conversation, sender kernel.Sender, user uuid.NullUUID, text string, sources []kernel.Source, presentation channel.Presentation, sent *int) ([]domain.Message, error) {
 	messages := make([]domain.Message, 0, 1)
 	for _, part := range domain.SplitText(text) {
-		id, err := s.sender.Send(ctx, conv.BotID, conv.ChatID, part, presentation)
-		if err != nil {
-			return messages, err
+		var id int64
+		if !conv.Demo {
+			telegramID, err := s.sender.Send(ctx, conv.BotID, conv.ChatID, part, presentation)
+			if err != nil {
+				return messages, err
+			}
+			id = telegramID
+			*sent = *sent + 1
 		}
-		*sent = *sent + 1
 		presentation = channel.Presentation{}
 		msg, _, err := s.repo.AddMessage(ctx, conv.TenantID, domain.Message{
 			ConversationID: conv.ID, Sender: sender, UserID: user, Text: part,

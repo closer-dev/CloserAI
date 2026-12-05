@@ -296,7 +296,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		return b.Settings.SystemPrompt, float64(b.Settings.HandoffThreshold), err
 	})
 
-	r.NoRoute(httpx.SPA(web.Dist()))
+	r.NoRoute(httpx.Frontend(web.Dist()))
 	return r, &modules{Telegram: tgMod, Bot: botMod}, nil
 }
 

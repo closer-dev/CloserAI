@@ -1,4 +1,4 @@
-// Package web встраивает собранный React (web/dist) в Go-бинарник.
+// Package web встраивает статический экспорт Next.js в Go-бинарник.
 package web
 
 import (

@@ -2,6 +2,8 @@
 bin/
 tmp/
 web/node_modules/
+web/.next/
+web/next-env.d.ts
 *.log
 .DS_Store
 .idea/
