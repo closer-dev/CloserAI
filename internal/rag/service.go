@@ -97,20 +97,26 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 	if len(used) == 0 {
 		return handoff("no_relevant_context", relevant), nil
 	}
+	var usage *kernel.TokenUsage
 	text, err := s.model.Chat(ctx, messages, llm.ChatOptions{
+		OnUsage:     func(u kernel.TokenUsage) { usage = &u },
 		Temperature: 0.2, MaxTokens: maxAnswer, ContextTokens: s.contextTokens,
 	})
 	if errors.Is(err, llm.ErrUnavailable) {
-		return handoff("model_unavailable", used), nil
+		result := handoff("model_unavailable", used)
+		result.Usage = usage
+		return result, nil
 	}
 	if err != nil {
 		return Result{}, err
 	}
 	text = strings.TrimSpace(text)
 	if text == "" || strings.Contains(text, operatorMarker) {
-		return handoff("no_relevant_context", used), nil
+		result := handoff("no_relevant_context", used)
+		result.Usage = usage
+		return result, nil
 	}
-	return Result{Text: text, Sources: used}, nil
+	return Result{Text: text, Sources: used, Usage: usage}, nil
 }
 
 func handoff(reason string, sources []kernel.Source) Result {

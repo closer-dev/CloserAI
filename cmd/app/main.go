@@ -32,6 +32,7 @@ import (
 	"closerai/internal/platform/httpx"
 	"closerai/internal/platform/jobs"
 	"closerai/internal/platform/llm"
+	"closerai/internal/platform/llm/chatapi"
 	"closerai/internal/platform/llm/ollama"
 	"closerai/internal/platform/logger"
 	"closerai/internal/platform/mailer"
@@ -141,7 +142,7 @@ type platform struct {
 	Tx     *db.TxManager
 	Events *eventbus.Bus // доменные события (kernel.Event)
 	Jobs   *jobs.Queue   // фоновые задачи (river)
-	LLM    llm.Provider  // Ollama; контексты получают его через свои порты в infra
+	LLM    llm.Provider
 	Mail   mailer.Sender
 	Cipher *crypto.Cipher // шифрование секретов (токены ботов)
 }
@@ -168,12 +169,20 @@ func newPlatform(ctx context.Context, cfg config.Config, log *slog.Logger, pool 
 	if err := ai.Ping(pingCtx); err != nil {
 		log.Warn("Ollama недоступна, ответы бота и индексация работать не будут", "url", cfg.OllamaURL, "err", err)
 	}
+	var provider llm.Provider = ai
+	if cfg.LLMChatAPIURL != "" || cfg.LLMChatAPIKey != "" {
+		provider, err = chatapi.New(cfg.LLMChatAPIURL, cfg.LLMChatAPIKey, cfg.LLMChatModel, ai)
+		if err != nil {
+			return nil, err
+		}
+		log.Info("external chat API configured", "model", cfg.LLMChatModel)
+	}
 	return &platform{
 		Pool:   pool,
 		Tx:     db.NewTxManager(pool),
 		Events: eventbus.New(log),
 		Jobs:   jobs.New(pool, log, jobs.Config{MaxWorkers: cfg.JobsMaxWorkers}),
-		LLM:    ai,
+		LLM:    provider,
 		Mail:   mail,
 		Cipher: cipher,
 	}, nil

@@ -12,6 +12,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+
+	"closerai/internal/kernel"
 )
 
 type Role string
@@ -23,8 +25,8 @@ const (
 )
 
 type Message struct {
-	Role    Role
-	Content string
+	Role    Role   `json:"role"`
+	Content string `json:"content"`
 }
 
 type ChatOptions struct {
@@ -37,6 +39,7 @@ type ChatOptions struct {
 	// для вердиктов). Любое значение, которое json.Marshal превращает в
 	// JSON-схему: map[string]any, структура, json.RawMessage.
 	JSONSchema any
+	OnUsage    func(kernel.TokenUsage)
 }
 
 // ErrUnavailable — модель недоступна (сервер не отвечает или модель не скачана).

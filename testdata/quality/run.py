@@ -55,6 +55,8 @@ def main():
                 row.update(answer=reply["answer"], handoff=reply["handoff"], reason=reply.get("handoff_reason"),
                            sources=[{"file": filenames[src["document_id"]], "similarity": round(src["similarity"], 4)}
                                     for src in reply["sources"]])
+                if "usage" in reply:
+                    row["usage"] = reply["usage"]
             except (HTTPError, URLError, TimeoutError, ConnectionError) as exc:
                 row["error"] = str(exc)
             row["seconds"] = round(time.monotonic() - started, 3)

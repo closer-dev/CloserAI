@@ -26,10 +26,11 @@ type Request struct {
 }
 
 type Result struct {
-	Text    string          `json:"answer"`
-	Sources []kernel.Source `json:"sources"`
-	Handoff bool            `json:"handoff"`
-	Reason  string          `json:"handoff_reason,omitempty"`
+	Usage   *kernel.TokenUsage `json:"usage,omitempty"`
+	Text    string             `json:"answer"`
+	Sources []kernel.Source    `json:"sources"`
+	Handoff bool               `json:"handoff"`
+	Reason  string             `json:"handoff_reason,omitempty"`
 }
 
 type Service interface {
