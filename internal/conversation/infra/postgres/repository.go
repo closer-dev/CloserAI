@@ -210,6 +210,18 @@ func (r *Repository) ListConversations(ctx context.Context, tenantID uuid.UUID, 
 	return convs, nil
 }
 
+func (r *Repository) CountConversationsByStatus(ctx context.Context, tenantID uuid.UUID, bot uuid.NullUUID) (map[kernel.ConversationStatus]int64, error) {
+	rows, err := r.q(ctx).CountConversationsByStatus(ctx, sqlcgen.CountConversationsByStatusParams{TenantID: tenantID, BotID: bot})
+	if err != nil {
+		return nil, err
+	}
+	counts := make(map[kernel.ConversationStatus]int64, len(rows))
+	for _, row := range rows {
+		counts[kernel.ConversationStatus(row.Status)] = row.Total
+	}
+	return counts, nil
+}
+
 func (r *Repository) ListMessages(ctx context.Context, tenantID, conversationID uuid.UUID, before int64, limit int32) ([]domain.Message, error) {
 	rows, err := r.q(ctx).ListMessages(ctx, sqlcgen.ListMessagesParams{
 		TenantID: tenantID, ConversationID: conversationID, BeforeID: before, PageSize: limit,

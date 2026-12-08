@@ -86,6 +86,13 @@ WHERE c.tenant_id = sqlc.arg(tenant_id) AND m.conversation_id = sqlc.arg(convers
   AND (sqlc.arg(before_id)::bigint = 0 OR m.id < sqlc.arg(before_id))
 ORDER BY m.id DESC LIMIT sqlc.arg(page_size);
 
+-- name: CountConversationsByStatus :many
+SELECT status, count(*)::bigint AS total
+FROM conversations
+WHERE tenant_id = sqlc.arg(tenant_id)
+  AND (sqlc.narg(bot_id)::uuid IS NULL OR bot_id = sqlc.narg(bot_id))
+GROUP BY status;
+
 -- name: TakeConversation :execrows
 UPDATE conversations SET status = 'operator', assigned_user_id = sqlc.arg(operator_id)
 WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id) AND status IN ('bot', 'waiting_operator');

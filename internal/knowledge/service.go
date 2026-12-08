@@ -73,9 +73,26 @@ func (s *Service) List(ctx context.Context, tenant uuid.UUID) ([]domain.Document
 	for _, row := range rows {
 		doc := document(row.ID, row.Title, row.Filename, row.Status, row.Error, row.CreatedAt, row.UpdatedAt)
 		doc.Published = row.Published
+		doc.Chunks = row.Chunks
+		doc.IndexRetryable = row.IndexRetryable
 		docs = append(docs, doc)
 	}
 	return docs, nil
+}
+
+func (s *Service) Retry(ctx context.Context, tenant, id uuid.UUID) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		count, err := s.queries(ctx).RetryDocument(ctx, sqlcgen.RetryDocumentParams{
+			TenantID: tenant, ID: id, EmbedModel: s.modelName,
+		})
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			return domain.ErrIndexRetry
+		}
+		return s.queue.Enqueue(ctx, indexArgs{TenantID: tenant, DocumentID: id}, &river.InsertOpts{MaxAttempts: 4})
+	})
 }
 
 func (s *Service) Delete(ctx context.Context, tenant, id uuid.UUID) error {
@@ -144,14 +161,14 @@ func (w *indexWorker) Work(ctx context.Context, job *river.Job[indexArgs]) error
 	}
 	text, err := parser.Extract(row.Filename, row.Original)
 	if err != nil {
-		return w.failed(ctx, a, err, true)
+		return w.cancel(ctx, a, err, false)
 	}
 	chunks, err := domain.Split(text, s.chunks)
 	if err != nil {
-		return w.failed(ctx, a, err, true)
+		return w.cancel(ctx, a, err, false)
 	}
 	if row.EmbedModel != s.modelName {
-		return w.failed(ctx, a, errors.New("модель эмбеддингов изменилась, загрузите файл повторно"), true)
+		return w.cancel(ctx, a, errors.New("модель поиска изменилась. Запустите индексацию повторно"), true)
 	}
 	vectors, err := s.embed(ctx, chunks)
 	if err == nil {
@@ -172,25 +189,35 @@ func (w *indexWorker) Work(ctx context.Context, job *river.Job[indexArgs]) error
 			return nil
 		})
 	}
-	if err != nil && job.Attempt >= job.MaxAttempts {
-		// The work context may have expired. Use a bounded context to record the failure.
-		recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		return errors.Join(err, w.failed(recordCtx, a, errors.New("не удалось завершить индексацию"), false))
+	if err == nil {
+		return nil
 	}
-	return err
+	// The work context may have expired. Record the status using a bounded context.
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	details := "Не удалось завершить индексацию"
+	if errors.Is(err, llm.ErrUnavailable) {
+		details = "Модель поиска временно недоступна"
+	}
+	if job.Attempt >= job.MaxAttempts {
+		return errors.Join(err, w.fail(recordCtx, a, errors.New(details), true))
+	}
+	return errors.Join(err, s.queries(recordCtx).WaitForIndexRetry(recordCtx, sqlcgen.WaitForIndexRetryParams{
+		TenantID: a.TenantID, ID: a.DocumentID, Error: pgtype.Text{String: details + ". Повторим автоматически.", Valid: true},
+	}))
 }
 
-func (w *indexWorker) failed(ctx context.Context, a indexArgs, err error, cancel bool) error {
-	if saveErr := w.service.queries(ctx).FailIndexing(ctx, sqlcgen.FailIndexingParams{
-		TenantID: a.TenantID, ID: a.DocumentID, Error: pgtype.Text{String: err.Error(), Valid: true},
-	}); saveErr != nil {
+func (w *indexWorker) cancel(ctx context.Context, a indexArgs, err error, retryable bool) error {
+	if saveErr := w.fail(ctx, a, err, retryable); saveErr != nil {
 		return saveErr
 	}
-	if cancel {
-		return river.JobCancel(err)
-	}
-	return nil
+	return river.JobCancel(err)
+}
+
+func (w *indexWorker) fail(ctx context.Context, a indexArgs, err error, retryable bool) error {
+	return w.service.queries(ctx).FailIndexing(ctx, sqlcgen.FailIndexingParams{
+		TenantID: a.TenantID, ID: a.DocumentID, Error: pgtype.Text{String: err.Error(), Valid: true}, IndexRetryable: retryable,
+	})
 }
 
 func (s *Service) embed(ctx context.Context, chunks []domain.Chunk) ([][]float32, error) {

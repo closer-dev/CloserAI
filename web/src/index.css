@@ -298,6 +298,7 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
 .chat-tags { display: flex; flex-wrap: wrap; gap: 5px; }
 .chat-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-back { display: none; }
+.chat-body { position: relative; min-width: 0; }
 .chat-messages {
   display: grid;
   min-height: 350px;
@@ -305,8 +306,17 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
   align-content: start;
   gap: 12px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
   padding: 19px 16px;
   background: radial-gradient(ellipse at 100% 0%, #f2edf9, transparent 85%), #fbfafd;
+}
+.chat-latest {
+  position: absolute;
+  right: 14px;
+  bottom: 13px;
+  border-color: #d7c7e8;
+  box-shadow: 0 4px 15px #33254a22;
 }
 .message { width: fit-content; max-width: min(91%, 570px); padding: 10px 13px; border: 1px solid #e9e3f1; border-radius: 14px; background: #fff; font-size: 13px; overflow-wrap: anywhere; }
 .message-label { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 4px; color: #5a3f86; font-size: 10px; font-weight: 850; }
@@ -318,6 +328,13 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
 .message-system { justify-self: center; padding: 4px 8px; border: 0; border-radius: 6px; background: #efebf4; color: var(--muted); font-size: 11px; text-align: center; }
 .chat-compose { display: flex; align-items: end; gap: 8px; padding: 12px 15px; border-top: 1px solid var(--line); }
 .chat-compose textarea { flex: 1; resize: vertical; }
+.composer-hint {
+  margin: 0;
+  padding: 12px 16px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
 
 .content-grid { display: grid; grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr); align-items: start; gap: 15px; }
 .content-card { padding: clamp(16px, 2.4vw, 25px); }
@@ -339,9 +356,43 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
 .threshold-control output { padding: 2px 8px; border: 1px solid #ddd0d6; border-radius: 6px; background: white; font-variant-numeric: tabular-nums; }
 .threshold-control input { display: block; width: 100%; min-height: 32px; accent-color: #83435d; cursor: pointer; }
 .threshold-control p { color: var(--muted); font-size: 12px; }
-.document-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding-block: 12px; }
+.document-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 7px 10px;
+  align-items: start;
+  padding-block: 13px;
+}
+.document-name { min-width: 0; overflow-wrap: anywhere; }
+.document-meta { display: flex; justify-content: flex-end; align-items: center; flex-wrap: wrap; gap: 5px; }
+.document-chunks { color: var(--muted); font-size: 11px; }
+.document-actions { display: flex; grid-column: 2 / -1; flex-wrap: wrap; gap: 5px 12px; }
+.document-actions button { min-height: 28px; }
+.document-retry { display: inline-flex; align-items: center; gap: 5px; color: var(--accent-dark); font-size: 12px; font-weight: 750; }
+.document-retry:hover { text-decoration: underline; }
+.upload-receipt {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 10px 0;
+  padding: 9px 11px;
+  border: 1px solid #d6e8df;
+  border-radius: 9px;
+  background: #f0f8f3;
+  color: #245445;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.upload-receipt svg { flex: none; margin-top: 2px; }
 .file-icon { width: 33px; height: 36px; border-radius: 9px; color: var(--accent-dark); background: #f1eafb; }
-.sandbox-result { margin-top: 13px; padding: 12px; border: 1px solid #e7dff2; border-radius: 11px; background: #f8f4fc; font-size: 13px; }
+.sandbox-result { margin-top: 15px; padding: 14px; border: 1px solid #d4e6dd; border-radius: 12px; background: #f1f8f4; font-size: 13px; }
+.sandbox-result[data-handoff="true"] { border-color: #edddc9; background: #fff8ef; }
+.sandbox-question { margin-bottom: 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.sandbox-result-title { margin-bottom: 4px; font-weight: 800; }
+.team-directory { overflow: hidden; }
+.team-table { table-layout: fixed; overflow-wrap: anywhere; }
+.team-table th:first-child { width: 29%; }
+.team-table th:last-child { width: 27%; }
 .bot-card { margin-bottom: 13px; }
 .bot-card-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
 .bot-link { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere; }
@@ -459,11 +510,18 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
   .summary-content > span { font-size: 11px; }
   .inbox { display: block; }
   .inbox[data-mobile-detail="false"] .inbox-detail, .inbox[data-mobile-detail="true"] .inbox-list { display: none; }
+  .conversations-page[data-mobile-detail="true"] > :is(.page-heading, .summary-grid) { display: none; }
   .inbox-rows button[aria-pressed="true"] { border-inline-start-color: transparent; background: #fff; }
   .inbox-row-date { display: block; }
   .chat-back { display: grid; margin-left: -6px; }
   .chat-actions { flex-basis: 100%; }
-  .chat-messages { min-height: 245px; max-height: 57vh; }
+  .chat-messages { min-height: 245px; max-height: min(62dvh, calc(100dvh - 240px)); }
+  .chat-actions .button { min-height: 36px; }
+  .chat-compose textarea, .sandbox-card textarea { font-size: 16px; }
+  .document-meta { grid-column: 2 / -1; justify-content: flex-start; }
+  .document-actions button { scroll-margin-block: 10px; }
+  .team-table :is(td, th) { padding-inline: 8px; font-size: 12px; }
+  .team-table .status-pill { white-space: normal; }
   .auth-layout { grid-template-columns: 1fr; align-content: start; gap: 12px; padding: 12px; }
   .auth-art { min-height: 212px; padding: 20px; border-radius: 18px; }
   .auth-art-copy { padding-top: 22px; }
@@ -479,7 +537,7 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
 
 .inbox-rows li[data-status="waiting_operator"] button { box-shadow: inset 3px 0 #c18835; background: #fff8eb; }
 .inbox-rows li[data-status="waiting_operator"] button[aria-pressed="true"] { background: #ffeed0; }
-.message, .sandbox-result { animation: rise-in .25s ease-out; }
+.sandbox-result { animation: rise-in .2s ease-out; }
 .summary-card { transition: transform .18s ease, box-shadow .18s, border-color .18s; }
 @media (hover: hover) { .summary-card:hover { transform: translateY(-2px); } }
 @media (prefers-reduced-motion: reduce) {

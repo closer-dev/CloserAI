@@ -1,13 +1,14 @@
 "use client";
 
-import { useState } from "react";
-import { ArrowLeft, ArrowRight, Bot, CheckCircle2, ChevronRight, Clock3, Headphones, MessagesSquare, Search, Send, UserRound } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, ArrowRight, Bot, CheckCircle2, ChevronRight, Clock3, Headphones, MessagesSquare, Search, Send, UserRound } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe, useUsers } from "../api/auth";
 import { useBots } from "../api/bots";
 import { api, ApiError, post } from "../api/client";
 import Sources, { type Source } from "../components/Sources";
 import PageHeading from "../components/PageHeading";
+import { composerMode, mergeMessages, nearLatest } from "../chat-ui";
 
 const statuses = {
   bot: ["Отвечает бот", "green"],
@@ -62,28 +63,35 @@ export default function ConversationsPage() {
   const [status, setStatus] = useState("");
   const [bot, setBot] = useState("");
   const [search, setSearch] = useState("");
+  const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
-  const [selection, select] = useState<string | null>(null);
+  const [selection, select] = useState<Conversation | null>(null);
   const [detailOnMobile, setDetailOnMobile] = useState(false);
   const bots = useBots();
-  const params = new URLSearchParams({ status, q: search.trim(), page: String(page) });
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQuery(search.trim());
+      setPage(1);
+    }, 280);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const params = new URLSearchParams({ status, q: query, page: String(page) });
   if (bot) params.set("bot_id", bot);
   const list = useQuery({
     queryKey: ["conversations", params.toString()],
-    queryFn: () => api<ConversationList>("/conversations?" + params),
+    queryFn: ({ signal }) => api<ConversationList>("/conversations?" + params, { signal }),
     refetchInterval: 3500,
   });
   const counts = useQuery({
     queryKey: ["conversations", "summary", bot],
-    queryFn: () => Promise.all(summary.map(async (item) => {
-      const query = new URLSearchParams({ status: item.status });
-      if (bot) query.set("bot_id", bot);
-      const data = await api<ConversationList>("/conversations?" + query);
-      return String(data.items.length) + (data.has_more ? "+" : "");
-    })),
+    queryFn: ({ signal }) => api<Partial<Record<Conversation["status"], number>>>(
+      "/conversations/summary" + (bot ? "?" + new URLSearchParams({ bot_id: bot }) : ""), { signal },
+    ),
     refetchInterval: 12000,
   });
-  const selected = list.data?.items.find((item) => item.id === selection) ?? list.data?.items[0];
+  const selected = selection
+    ? list.data?.items.find((item) => item.id === selection.id) ?? selection
+    : list.data?.items[0];
 
   function filterBy(value: string) {
     setStatus(value);
@@ -92,14 +100,14 @@ export default function ConversationsPage() {
   }
 
   return (
-    <div className="page-wrap">
+    <div className="page-wrap conversations-page" data-mobile-detail={detailOnMobile && !!selected}>
       <PageHeading section="Поддержка" title="Диалоги" description="Следите за ответами бота и подключайтесь, когда клиенту нужен специалист." icon={Headphones} />
       <div className="summary-grid" aria-label="Сводка по диалогам">
-        {summary.map(({ status: value, label, icon: Icon, tone }, index) => (
+        {summary.map(({ status: value, label, icon: Icon, tone }) => (
           <button key={value} type="button" className="summary-card" aria-pressed={status === value}
             onClick={() => filterBy(status === value ? "" : value)}>
             <span className={`summary-icon tone-${tone}`}><Icon size={18} aria-hidden /></span>
-            <span className="summary-content"><strong>{counts.data?.[index] ?? "—"}</strong><span>{label}</span></span>
+            <span className="summary-content"><strong>{counts.data ? counts.data[value] ?? 0 : "—"}</strong><span>{label}</span></span>
             <ArrowRight className="summary-arrow" size={16} aria-hidden />
           </button>
         ))}
@@ -111,7 +119,7 @@ export default function ConversationsPage() {
             <label className="search-control">
               <Search size={17} aria-hidden />
               <input aria-label="Поиск диалога" placeholder="Имя, ник или сообщение" value={search}
-                onChange={(event) => { setSearch(event.target.value); setPage(1); }} maxLength={200} />
+                onChange={(event) => setSearch(event.target.value)} maxLength={200} />
             </label>
             <div className="inbox-filters">
               <select aria-label="Статус" className={control} value={status} onChange={(event) => filterBy(event.target.value)}>
@@ -130,7 +138,7 @@ export default function ConversationsPage() {
           <ul className="inbox-rows">
             {list.data?.items.map((item) => (
               <li key={item.id} data-status={item.status}>
-                <button type="button" aria-pressed={selected?.id === item.id} onClick={() => { select(item.id); setDetailOnMobile(true); }}>
+                <button type="button" aria-pressed={selected?.id === item.id} onClick={() => { select(item); setDetailOnMobile(true); }}>
                   <Avatar item={item} />
                   <span className="inbox-row-text"><strong>{title(item)}</strong><Status value={item.status} /></span>
                   <span className="inbox-row-date">{date.format(new Date(item.last_message_at))}</span>
@@ -146,7 +154,7 @@ export default function ConversationsPage() {
           </div>}
         </section>
 
-        {selected ? <Chat key={selected.id} selected={selected} onBack={() => setDetailOnMobile(false)} /> : (
+        {selected ? <Chat key={selected.id} selected={selected} mobileOpen={detailOnMobile} onBack={() => setDetailOnMobile(false)} /> : (
           <section className="panel inbox-detail inbox-empty">
             <span className="summary-icon tone-violet"><MessagesSquare size={22} aria-hidden /></span>
             <h2>Переписка</h2>
@@ -162,22 +170,28 @@ function Status({ value }: { value: keyof typeof statuses }) {
   return <span className={`status-pill tone-${statuses[value][1]}`}>{statuses[value][0]}</span>;
 }
 
-function Chat({ selected, onBack }: { selected: Conversation; onBack: () => void }) {
+function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobileOpen: boolean; onBack: () => void }) {
   const me = useMe();
   const cache = useQueryClient();
   const [text, setText] = useState("");
   const [older, setOlder] = useState<Message[]>([]);
+  const viewport = useRef<HTMLDivElement>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  const followLatest = useRef(true);
+  const prepend = useRef<{ height: number; offset: number } | null>(null);
+  const [showLatest, setShowLatest] = useState(false);
   const path = "/conversations/" + selected.id;
   const chat = useQuery({
     queryKey: ["conversation", selected.id],
-    queryFn: () => api<{ conversation: Conversation; messages: Message[] }>(path),
-    refetchInterval: 2500,
+    queryFn: ({ signal }) => api<{ conversation: Conversation; messages: Message[] }>(path, { signal }),
+    refetchInterval: ({ state }) => state.data?.conversation.status === "closed" ? false : 2500,
   });
   const conv = chat.data?.conversation;
   const assignee = conv?.status === "operator" ? conv.assigned_user_id : null;
   const team = useUsers(!!assignee && assignee !== me.data?.id);
   const assigneeName = assignee === me.data?.id ? "Вы ведёте диалог" : team.data?.find((person) => person.id === assignee)?.name;
   const manage = me.data?.role === "owner" || !conv?.assigned_user_id || conv.assigned_user_id === me.data?.id;
+  const mode = conv && composerMode(conv.status, manage);
   const refresh = () => Promise.all([
     cache.invalidateQueries({ queryKey: ["conversations"] }),
     cache.invalidateQueries({ queryKey: ["conversation", selected.id] }),
@@ -187,17 +201,44 @@ function Chat({ selected, onBack }: { selected: Conversation; onBack: () => void
     onSettled: refresh,
   });
   const send = useMutation({
-    mutationFn: () => post(path + "/messages", { text: text.trim() }),
+    mutationFn: (text: string) => post(path + "/messages", { text }),
     onSuccess: () => setText(""),
     onSettled: refresh,
   });
   const previous = useMutation({
     mutationFn: (before: number) => api<{ messages: Message[] }>(path + "?before=" + before),
-    onSuccess: (data) => setOlder((current) => [...data.messages, ...current]),
+    onSuccess: (data) => {
+      const node = viewport.current;
+      if (!data.messages.length || !node) return;
+      prepend.current = { height: node.scrollHeight, offset: node.scrollTop };
+      setOlder((current) => [...data.messages, ...current]);
+    },
   });
-  const all = new Map([...older, ...(chat.data?.messages ?? [])].map((message) => [message.id, message]));
-  const messages = [...all.values()].sort((a, b) => a.id - b.id);
+  const messages = useMemo(() => mergeMessages(older, chat.data?.messages ?? []), [older, chat.data?.messages]);
   const canLoadOlder = previous.data ? previous.data.messages.length === 100 : chat.data?.messages.length === 100;
+  const latest = messages.at(-1)?.id;
+
+  useLayoutEffect(() => {
+    const node = viewport.current;
+    if (!node) return;
+    if (prepend.current) {
+      const { height, offset } = prepend.current;
+      prepend.current = null;
+      node.scrollTop = offset + node.scrollHeight - height;
+    } else if (followLatest.current) {
+      node.scrollTop = node.scrollHeight;
+    }
+  }, [latest, older, mobileOpen]);
+
+  useEffect(() => {
+    if (mode === "write" && update.isSuccess && update.variables === "take") composer.current?.focus({ preventScroll: true });
+  }, [mode, update.isSuccess, update.variables]);
+
+  function goToLatest() {
+    followLatest.current = true;
+    if (viewport.current) viewport.current.scrollTop = viewport.current.scrollHeight;
+    setShowLatest(false);
+  }
 
   return (
     <section aria-label="Переписка" className="panel inbox-detail">
@@ -209,7 +250,7 @@ function Chat({ selected, onBack }: { selected: Conversation; onBack: () => void
           <div className="chat-tags">
             <Status value={conv?.status ?? selected.status} />
             {assignee && assigneeName && <span className="assignee-name">{assigneeName}</span>}
-            {selected.demo && <span className="status-pill tone-neutral">Демо-диалог</span>}
+            <span className="status-pill tone-neutral">{selected.demo ? "Демо-диалог" : "Telegram"}</span>
           </div>
         </div>
         {conv && conv.status !== "closed" && <div className="chat-actions">
@@ -218,22 +259,42 @@ function Chat({ selected, onBack }: { selected: Conversation; onBack: () => void
           {manage && <button className={action} disabled={update.isPending} onClick={() => update.mutate("close")}>Закрыть</button>}
         </div>}
       </header>
-      <div className="chat-messages">
-        {chat.isPending && <p className="panel-feedback">Загружаем переписку…</p>}
-        {canLoadOlder && <button disabled={previous.isPending} onClick={() => previous.mutate(messages[0].id)} className={action}>Ранние сообщения</button>}
-        {messages.map((message) => (
-          <article key={message.id} className={`message message-${message.sender}`}>
-            {message.sender !== "system" && <p className="message-label">{senders[message.sender]} <span>{date.format(new Date(message.created_at))}</span></p>}
-            <p className="message-text">{message.text}</p>
-            <Sources sources={message.sources} />
-          </article>
-        ))}
+      <div className="chat-body">
+        <div className="chat-messages" ref={viewport} role="region" aria-label="История сообщений" tabIndex={0}
+          onScroll={(event) => {
+            const atBottom = nearLatest(event.currentTarget);
+            followLatest.current = atBottom;
+            setShowLatest(!atBottom);
+          }}>
+          {chat.isPending && <p className="panel-feedback">Загружаем переписку…</p>}
+          {chat.data && !messages.length && <p className="panel-feedback">В диалоге пока нет сообщений.</p>}
+          {canLoadOlder && messages[0] && <button disabled={previous.isPending} onClick={() => previous.mutate(messages[0].id)} className={action}>Ранние сообщения</button>}
+          {messages.map((message) => (
+            <article key={message.id} className={`message message-${message.sender}`}>
+              {message.sender !== "system" && <p className="message-label">{senders[message.sender]} <span>{date.format(new Date(message.created_at))}</span></p>}
+              <p className="message-text">{message.text}</p>
+              <Sources sources={message.sources} />
+            </article>
+          ))}
+        </div>
+        {showLatest && <button className="button button-secondary chat-latest" type="button" onClick={goToLatest}>
+          К последнему <ArrowDown size={14} aria-hidden />
+        </button>}
       </div>
       {(chat.error || update.error || send.error || previous.error) && <p className="panel-feedback error" role="alert">{update.error instanceof ApiError && update.error.status === 409 && update.variables === "take" ? "Диалог уже взял другой оператор." : (chat.error || update.error || send.error || previous.error)?.message}</p>}
-      {conv?.status === "operator" && manage && (
-        <form className="chat-compose" onSubmit={(event) => { event.preventDefault(); if (text.trim()) send.mutate(); }}>
-          <textarea aria-label="Ответ клиенту" placeholder={selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} onChange={(event) => setText(event.target.value)} rows={2} maxLength={16000} className={control} />
-          <button disabled={!text.trim() || send.isPending} className="button button-primary">
+      {mode === "take" && <p className="composer-hint">Нажмите «Взять диалог», чтобы написать клиенту из панели.</p>}
+      {mode === "assigned" && <p className="composer-hint">Сообщения отправляет специалист, который ведёт диалог.</p>}
+      {mode === "closed" && <p className="composer-hint">Диалог закрыт. История доступна для просмотра.</p>}
+      {mode === "write" && (
+        <form className="chat-compose" onSubmit={(event) => {
+          event.preventDefault();
+          const value = text.trim();
+          if (!value || send.isPending || update.isPending) return;
+          goToLatest();
+          send.mutate(value);
+        }}>
+          <textarea ref={composer} aria-label="Ответ клиенту" placeholder={selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} readOnly={send.isPending} onChange={(event) => setText(event.target.value)} rows={2} maxLength={16000} className={control} />
+          <button disabled={!text.trim() || send.isPending || update.isPending} className="button button-primary">
             <Send size={15} aria-hidden />{send.isPending ? "Отправляем…" : "Отправить"}
           </button>
         </form>

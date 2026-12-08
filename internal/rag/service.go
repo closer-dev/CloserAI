@@ -63,7 +63,9 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 	query.WriteString(clip(req.Question, 1600))
 	vectors, err := s.model.Embed(ctx, []string{query.String()})
 	if errors.Is(err, llm.ErrUnavailable) {
-		return handoff("model_unavailable", nil), nil
+		result := handoff("model_unavailable", nil)
+		result.FailureStage = "search"
+		return result, nil
 	}
 	if err != nil {
 		return Result{}, err
@@ -104,6 +106,7 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 	})
 	if errors.Is(err, llm.ErrUnavailable) {
 		result := handoff("model_unavailable", used)
+		result.FailureStage = "generation"
 		result.Usage = usage
 		return result, nil
 	}

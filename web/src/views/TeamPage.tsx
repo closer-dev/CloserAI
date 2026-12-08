@@ -25,13 +25,13 @@ export default function TeamPage() {
   return (
     <div className="page-wrap">
       <PageHeading section="Доступ" title="Команда" description="Участники рабочего пространства и их роли в поддержке." icon={Users} />
-      <div className="panel overflow-x-auto">
-        <table className="w-full text-sm">
+      <div className="panel team-directory">
+        <table className="team-table w-full text-sm">
           <thead className="table-head">
             <tr>
-              <th className="px-4 py-2 font-medium">Имя</th>
-              <th className="px-4 py-2 font-medium">Email</th>
-              <th className="px-4 py-2 font-medium">Роль</th>
+              <th scope="col" className="px-4 py-2 font-medium">Имя</th>
+              <th scope="col" className="px-4 py-2 font-medium">Email</th>
+              <th scope="col" className="px-4 py-2 font-medium">Роль</th>
             </tr>
           </thead>
           <tbody>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { BookOpen, FileText, FlaskConical, LoaderCircle } from "lucide-react";
+import { BookOpen, CheckCircle2, FileText, FlaskConical, LoaderCircle, RotateCw } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../api/auth";
 import { useBots } from "../api/bots";
@@ -9,6 +9,7 @@ import { api, del, patch, post } from "../api/client";
 import Sources, { type Source } from "../components/Sources";
 import DocumentUpload from "../components/DocumentUpload";
 import PageHeading from "../components/PageHeading";
+import { handoffExplanation } from "../knowledge-ui";
 
 const statuses = {
   pending: ["В очереди", "neutral"],
@@ -24,6 +25,8 @@ interface Document {
   status: keyof typeof statuses;
   error?: string;
   published: boolean;
+  chunks?: number;
+  index_retryable?: boolean;
 }
 
 interface Answer {
@@ -31,6 +34,7 @@ interface Answer {
   sources: Source[];
   handoff: boolean;
   handoff_reason?: string;
+  failure_stage?: string;
 }
 
 export default function KnowledgePage() {
@@ -42,22 +46,30 @@ export default function KnowledgePage() {
   const [question, setQuestion] = useState("");
   const documents = useQuery({
     queryKey: ["documents"],
-    queryFn: () => api<Document[]>("/documents"),
+    queryFn: ({ signal }) => api<Document[]>("/documents", { signal }),
     refetchInterval: ({ state }) => state.data?.some((doc) => doc.status === "pending" || doc.status === "indexing") ? 2000 : false,
   });
   const refresh = () => cache.invalidateQueries({ queryKey: ["documents"] });
   const upload = useMutation({
     mutationFn: (body: FormData) => api<Document>("/documents", { method: "POST", body }),
-    onSuccess: refresh,
+    onSuccess: (doc) => {
+      cache.setQueryData<Document[]>(["documents"], (docs) => docs ? [doc, ...docs.filter(({ id }) => id !== doc.id)] : [doc]);
+      void refresh();
+    },
   });
   const remove = useMutation({ mutationFn: (id: string) => del("/documents/" + id), onSuccess: refresh });
+  const retry = useMutation({ mutationFn: (id: string) => post<void>("/documents/" + id + "/retry"), onSuccess: refresh });
   const publication = useMutation({
     mutationFn: (doc: Document) => patch<void>("/documents/" + doc.id + "/publication", { published: !doc.published }),
     onSuccess: refresh,
   });
   const test = useMutation({
-    mutationFn: () => post<Answer>("/rag/test", { question: question.trim(), ...(botID ? { bot_id: botID } : {}) }),
+    mutationFn: (input: { question: string; botID: string }) => post<Answer>("/rag/test", {
+      question: input.question, ...(input.botID ? { bot_id: input.botID } : {}),
+    }),
   });
+  const accepted = upload.data && documents.data?.find((doc) => doc.id === upload.data.id);
+  const explanation = test.data?.handoff ? handoffExplanation(test.data.handoff_reason, test.data.failure_stage) : null;
 
   return (
     <div className="page-wrap">
@@ -68,37 +80,51 @@ export default function KnowledgePage() {
           {owner && (
             <DocumentUpload pending={upload.isPending} onUpload={(body, done) => upload.mutate(body, { onSuccess: done })} />
           )}
-          {(upload.error || remove.error || publication.error || documents.error) && <p className="my-3 text-sm text-rose-700" role="alert">{(upload.error || remove.error || publication.error || documents.error)?.message}</p>}
+          {accepted && <p className="upload-receipt" role="status">
+            <CheckCircle2 size={16} aria-hidden />
+            <span>Файл «{accepted.filename}» принят. {accepted.status === "ready" ? "Уже доступен для поиска." :
+              accepted.status === "failed" ? "Индексация завершилась ошибкой. Подробности рядом с файлом." :
+                "Появится в поиске после индексации."}</span>
+          </p>}
+          {(upload.error || remove.error || retry.error || publication.error || documents.error) && <p className="my-3 text-sm text-rose-700" role="alert">{(upload.error || remove.error || retry.error || publication.error || documents.error)?.message}</p>}
           {documents.isPending && <p className="mt-4 text-sm text-slate-500">Загружаем список…</p>}
           {documents.data?.length === 0 && <p className="mt-4 text-sm text-slate-500">Документов пока нет.</p>}
           <ul className="divide-y divide-slate-100">
             {documents.data?.map((doc) => (
               <li key={doc.id} className="document-row">
                 <span className="file-icon"><FileText size={17} aria-hidden /></span>
-                <div className="min-w-0 flex-1 break-words">
+                <div className="document-name">
                   <p className="text-sm font-semibold">{doc.title}</p>
                   <p className="break-all text-xs text-gray-500">{doc.filename}</p>
-                  {doc.error && <p className="text-xs text-rose-700">{doc.error}</p>}
+                  {doc.error && <p className={"text-xs " + (doc.status === "failed" ? "text-rose-700" : "text-gray-600")}>{doc.error}</p>}
                 </div>
-                <span className={"status-pill tone-" + statuses[doc.status][1]}>{statuses[doc.status][0]}</span>
-                {doc.published && <span className="status-pill tone-violet">В группах</span>}
-                {owner && (doc.status === "ready" || doc.published) && (
-                  <button
-                    type="button"
-                    className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-50"
-                    disabled={publication.isPending}
-                    onClick={() => {
-                      if (doc.published || window.confirm("Бот сможет цитировать этот документ в любых группах, гостевых и инлайн-ответах. Опубликовать?")) {
-                        publication.mutate(doc);
-                      }
-                    }}
-                  >
-                    {doc.published ? "Снять публикацию" : "Разрешить в группах"}
-                  </button>
-                )}
-                {owner && <button type="button" disabled={remove.isPending} className="text-xs font-medium text-rose-700 hover:underline" onClick={() => {
-                  if (window.confirm("Удалить документ «" + doc.title + "»?")) remove.mutate(doc.id);
-                }}>Удалить</button>}
+                <div className="document-meta">
+                  <span className={"status-pill tone-" + statuses[doc.status][1]}>{statuses[doc.status][0]}</span>
+                  {doc.status === "ready" && !!doc.chunks && <span className="document-chunks">Фрагментов {doc.chunks}</span>}
+                  {doc.published && <span className="status-pill tone-violet">В группах</span>}
+                </div>
+                {owner && <div className="document-actions">
+                  {doc.index_retryable && <button type="button" className="document-retry" disabled={retry.isPending} onClick={() => retry.mutate(doc.id)}>
+                    <RotateCw size={14} aria-hidden />Повторить индексацию
+                  </button>}
+                  {(doc.status === "ready" || doc.published) && (
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-50"
+                      disabled={publication.isPending}
+                      onClick={() => {
+                        if (doc.published || window.confirm("Бот сможет цитировать этот документ в любых группах, гостевых и инлайн-ответах. Опубликовать?")) {
+                          publication.mutate(doc);
+                        }
+                      }}
+                    >
+                      {doc.published ? "Снять публикацию" : "Разрешить в группах"}
+                    </button>
+                  )}
+                  <button type="button" disabled={remove.isPending} className="text-xs font-medium text-rose-700 hover:underline" onClick={() => {
+                    if (window.confirm("Удалить документ «" + doc.title + "»?")) remove.mutate(doc.id);
+                  }}>Удалить</button>
+                </div>}
               </li>
             ))}
           </ul>
@@ -106,8 +132,12 @@ export default function KnowledgePage() {
 
         {owner && (
           <section className="panel content-card sandbox-card">
-            <div className="card-heading"><span className="summary-icon tone-green"><FlaskConical size={20} aria-hidden /></span><div><h2>Проверка ответа</h2><p>Посмотрите, что бот ответит клиенту.</p></div></div>
-            <form onSubmit={(event) => { event.preventDefault(); if (question.trim()) test.mutate(); }} className="mt-4 grid gap-3">
+            <div className="card-heading"><span className="summary-icon tone-green"><FlaskConical size={20} aria-hidden /></span><div><h2>Проверка ответа</h2><p>Проверьте ответ и источники перед отправкой клиенту.</p></div></div>
+            <form onSubmit={(event) => {
+              event.preventDefault();
+              const value = question.trim();
+              if (!test.isPending && value) test.mutate({ question: value, botID });
+            }} className="mt-4 grid gap-3">
               <label className="grid gap-1 text-sm font-medium">
                 Настройки бота
                 <select value={botID} onChange={(event) => setBotID(event.target.value)} className="control font-normal">
@@ -126,9 +156,11 @@ export default function KnowledgePage() {
             </form>
             {test.error && <p className="mt-3 text-sm text-rose-700" role="alert">{test.error.message}</p>}
             {test.data && (
-              <div aria-live="polite" className="sandbox-result">
-                {test.data.handoff && <p className="mb-2 font-semibold text-amber-800">Диалог перешёл бы к специалисту</p>}
-                <p className="whitespace-pre-wrap break-words">{test.data.answer}</p>
+              <div aria-live="polite" className="sandbox-result" data-handoff={test.data.handoff}>
+                <p className="sandbox-question">{test.variables?.question}</p>
+                <p className="sandbox-result-title">{explanation?.heading ?? "Ответ бота"}</p>
+                {explanation?.detail && <p className="mb-2 text-sm">{explanation.detail}</p>}
+                {test.data.handoff_reason !== "model_unavailable" && <p className="whitespace-pre-wrap break-words">{test.data.answer}</p>}
                 <Sources sources={test.data.sources} />
               </div>
             )}

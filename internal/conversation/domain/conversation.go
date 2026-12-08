@@ -61,7 +61,7 @@ type Conversation struct {
 	TenantID       uuid.UUID                 `json:"tenant_id"`
 	BotID          uuid.UUID                 `json:"bot_id"`
 	CustomerID     uuid.UUID                 `json:"customer_id"`
-	ChatID         int64                     `json:"-"` // куда отправлять ответы (личный чат = tg id клиента)
+	ChatID         int64                     `json:"-"`              // куда отправлять ответы (личный чат = tg id клиента)
 	Demo           bool                      `json:"demo,omitempty"` // синтетический клиент с отрицательным идентификатором
 	Status         kernel.ConversationStatus `json:"status"`
 	AssignedUserID uuid.NullUUID             `json:"assigned_user_id"`
@@ -147,6 +147,7 @@ type Repository interface {
 	ReceiveTelegram(ctx context.Context, tenantID, botID uuid.UUID, chatID, messageID int64) (bool, error)
 	LockConversation(ctx context.Context, tenantID, id uuid.UUID) (Conversation, error)
 	ListConversations(context.Context, uuid.UUID, Filter) ([]Summary, error)
+	CountConversationsByStatus(context.Context, uuid.UUID, uuid.NullUUID) (map[kernel.ConversationStatus]int64, error)
 	ListMessages(context.Context, uuid.UUID, uuid.UUID, int64, int32) ([]Message, error)
 	TakeConversation(context.Context, uuid.UUID, uuid.UUID, uuid.UUID) (bool, error)
 	SetStatus(context.Context, Conversation, kernel.ConversationStatus, time.Time) (bool, error)

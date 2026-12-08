@@ -13,6 +13,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countConversationsByStatus = `-- name: CountConversationsByStatus :many
+SELECT status, count(*)::bigint AS total
+FROM conversations
+WHERE tenant_id = $1
+  AND ($2::uuid IS NULL OR bot_id = $2)
+GROUP BY status
+`
+
+type CountConversationsByStatusParams struct {
+	TenantID uuid.UUID
+	BotID    uuid.NullUUID
+}
+
+type CountConversationsByStatusRow struct {
+	Status string
+	Total  int64
+}
+
+func (q *Queries) CountConversationsByStatus(ctx context.Context, arg CountConversationsByStatusParams) ([]CountConversationsByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countConversationsByStatus, arg.TenantID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountConversationsByStatusRow{}
+	for rows.Next() {
+		var i CountConversationsByStatusRow
+		if err := rows.Scan(&i.Status, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getConversation = `-- name: GetConversation :one
 SELECT c.id, c.tenant_id, c.bot_id, c.customer_id, c.status, c.assigned_user_id, c.last_message_at, c.created_at, c.closed_at, cu.tg_user_id AS chat_id
 FROM conversations c

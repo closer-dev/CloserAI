@@ -22,10 +22,12 @@ type Querier interface {
 	FinishIndexing(ctx context.Context, arg FinishIndexingParams) (int64, error)
 	ListDocuments(ctx context.Context, tenantID uuid.UUID) ([]ListDocumentsRow, error)
 	ListTelegramDocuments(ctx context.Context, arg ListTelegramDocumentsParams) ([]ListTelegramDocumentsRow, error)
+	RetryDocument(ctx context.Context, arg RetryDocumentParams) (int64, error)
 	SearchChunks(ctx context.Context, arg SearchChunksParams) ([]SearchChunksRow, error)
 	SetDocumentPublication(ctx context.Context, arg SetDocumentPublicationParams) (int64, error)
 	StartIndexing(ctx context.Context, arg StartIndexingParams) (StartIndexingRow, error)
 	TelegramDocumentUsage(ctx context.Context, arg TelegramDocumentUsageParams) (TelegramDocumentUsageRow, error)
+	WaitForIndexRetry(ctx context.Context, arg WaitForIndexRetryParams) error
 }
 
 var _ Querier = (*Queries)(nil)

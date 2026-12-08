@@ -35,6 +35,36 @@ func TestHandoffWithoutCallingModel(t *testing.T) {
 	}
 }
 
+func TestModelOutageReportsSearchOrGenerationStage(t *testing.T) {
+	search := searchFunc(func(context.Context, uuid.UUID, kernel.KnowledgeScope, string, []float32) ([]kernel.Source, error) {
+		return []kernel.Source{{Content: "Доставка занимает два дня.", Similarity: 0.8}}, nil
+	})
+	request := Request{TenantID: uuid.New(), Question: "Какой срок доставки?", Threshold: 0.5}
+	vector := make([]float32, 1024)
+	vector[0] = 1
+	for _, stage := range []string{"search", "generation"} {
+		t.Run(stage, func(t *testing.T) {
+			service := New(search, llm.Fake{
+				EmbedFunc: func(context.Context, []string) ([][]float32, error) {
+					if stage == "search" {
+						return nil, llm.ErrUnavailable
+					}
+					return [][]float32{vector}, nil
+				},
+				ChatFunc: func(context.Context, []llm.Message, llm.ChatOptions) (string, error) {
+					require.Equal(t, "generation", stage)
+					return "", llm.ErrUnavailable
+				},
+			}, 4096)
+			result, err := service.Answer(context.Background(), request)
+			require.NoError(t, err)
+			require.True(t, result.Handoff)
+			require.Equal(t, "model_unavailable", result.Reason)
+			require.Equal(t, stage, result.FailureStage)
+		})
+	}
+}
+
 func TestRAGUsesCosineThresholdAndRecentTurns(t *testing.T) {
 	tenant := uuid.New()
 	sources := []kernel.Source{

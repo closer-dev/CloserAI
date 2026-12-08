@@ -23,6 +23,7 @@ type Service interface {
 	Upload(context.Context, uuid.UUID, string, string, []byte) (domain.Document, error)
 	List(context.Context, uuid.UUID) ([]domain.Document, error)
 	Delete(context.Context, uuid.UUID, uuid.UUID) error
+	Retry(context.Context, uuid.UUID, uuid.UUID) error
 	SetPublication(context.Context, uuid.UUID, uuid.UUID, bool) error
 }
 
@@ -81,6 +82,23 @@ func Routes(r gin.IRouter, service Service) {
 		}
 		c.JSON(http.StatusAccepted, doc)
 	})
+	r.POST("/documents/:id/retry", owner, func(c *gin.Context) {
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			httpx.BadRequest(c, err)
+			return
+		}
+		err = service.Retry(c.Request.Context(), auth.FromContext(c).TenantID, id)
+		if errors.Is(err, domain.ErrIndexRetry) {
+			err = httpx.NewError(http.StatusConflict, err.Error())
+		}
+		if err != nil {
+			httpx.Fail(c, err)
+			return
+		}
+		c.Status(http.StatusNoContent)
+	})
+
 	r.PATCH("/documents/:id/publication", owner, func(c *gin.Context) {
 		id, err := uuid.Parse(c.Param("id"))
 		if err != nil {

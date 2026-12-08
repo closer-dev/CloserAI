@@ -254,6 +254,12 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	list := request(http.MethodGet, "/api/conversations?status=waiting_operator&q=Telegram", nil, "", "", &owner)
 	require.Equal(t, http.StatusOK, list.Code, list.Body.String())
 	require.Contains(t, list.Body.String(), conversationID.String())
+	counts := request(http.MethodGet, "/api/conversations/summary?bot_id="+bot.ID.String(), nil, "", "", &owner)
+	require.Equal(t, http.StatusOK, counts.Code)
+	require.JSONEq(t, `{"waiting_operator":1}`, counts.Body.String())
+	require.JSONEq(t, `{}`, request(http.MethodGet, "/api/conversations/summary?bot_id="+bot.ID.String(), nil, "", "", &other).Body.String())
+	require.Equal(t, http.StatusBadRequest, request(http.MethodGet, "/api/conversations/summary?bot_id=oops", nil, "", "", &owner).Code)
+	require.Equal(t, http.StatusConflict, request(http.MethodPost, path+"/messages", strings.NewReader(`{"text":"Ещё не взят"}`), "application/json", "", &owner).Code)
 
 	codes := make(chan int, 2)
 	var takers sync.WaitGroup

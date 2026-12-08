@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent } from "react";
 import { FileText, UploadCloud, X } from "lucide-react";
+import { uploadProblem } from "../knowledge-ui";
 
 interface Props {
   pending: boolean;
@@ -16,14 +17,9 @@ export default function DocumentUpload({ pending, onUpload }: Props) {
 
   function choose(files: FileList | null) {
     if (pending || !files?.length) return;
-    const candidate = files[0];
-    let message = "";
-    if (files.length > 1) message = "Выберите один документ за раз.";
-    else if (!/\.(pdf|txt|md|docx)$/i.test(candidate.name)) message = "Выберите файл PDF, TXT, MD или DOCX.";
-    else if (!candidate.size) message = "Файл пуст. Выберите документ с текстом.";
-    else if (candidate.size > 10 * 1024 * 1024) message = "Файл больше 10 МБ.";
+    const message = uploadProblem(files);
     setError(message);
-    setFile(message ? null : candidate);
+    setFile(message ? null : files[0]);
     if (input.current) input.current.value = "";
   }
 

@@ -10,6 +10,7 @@ import (
 )
 
 type Querier interface {
+	CountConversationsByStatus(ctx context.Context, arg CountConversationsByStatusParams) ([]CountConversationsByStatusRow, error)
 	GetConversation(ctx context.Context, arg GetConversationParams) (GetConversationRow, error)
 	GetMessage(ctx context.Context, arg GetMessageParams) (Message, error)
 	// Гонку двух первых сообщений решает частичный уникальный индекс

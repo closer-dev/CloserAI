@@ -75,6 +75,7 @@ type Document struct {
 	TelegramBotID     uuid.NullUUID
 	TelegramUserID    pgtype.Int8
 	TelegramMessageID pgtype.Int8
+	IndexRetryable    bool
 }
 
 type EmailCode struct {

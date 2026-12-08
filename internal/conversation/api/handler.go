@@ -53,6 +53,23 @@ func Routes(r gin.IRouter, service *app.Service) {
 		}
 		c.JSON(http.StatusOK, gin.H{"items": items[:min(int(size), len(items))], "page": page, "page_size": size, "has_more": len(items) > int(size)})
 	})
+	r.GET("/conversations/summary", func(c *gin.Context) {
+		var bot uuid.NullUUID
+		if raw := c.Query("bot_id"); raw != "" {
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				httpx.BadRequest(c, err)
+				return
+			}
+			bot = uuid.NullUUID{UUID: id, Valid: true}
+		}
+		counts, err := service.Counts(c.Request.Context(), auth.FromContext(c).TenantID, bot)
+		if err != nil {
+			fail(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, counts)
+	})
 	r.GET("/conversations/:id", withID(func(c *gin.Context, id uuid.UUID) {
 		var query struct {
 			Before int64 `form:"before" binding:"min=0"`

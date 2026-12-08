@@ -178,18 +178,24 @@ func (q *Queries) DeleteTelegramDocument(ctx context.Context, arg DeleteTelegram
 }
 
 const failIndexing = `-- name: FailIndexing :exec
-UPDATE documents SET status = 'failed', updated_at = now(), error = $3
+UPDATE documents SET status = 'failed', updated_at = now(), error = $3, index_retryable = $4
 WHERE tenant_id = $1 AND id = $2 AND status = 'indexing'
 `
 
 type FailIndexingParams struct {
-	TenantID uuid.UUID
-	ID       uuid.UUID
-	Error    pgtype.Text
+	TenantID       uuid.UUID
+	ID             uuid.UUID
+	Error          pgtype.Text
+	IndexRetryable bool
 }
 
 func (q *Queries) FailIndexing(ctx context.Context, arg FailIndexingParams) error {
-	_, err := q.db.Exec(ctx, failIndexing, arg.TenantID, arg.ID, arg.Error)
+	_, err := q.db.Exec(ctx, failIndexing,
+		arg.TenantID,
+		arg.ID,
+		arg.Error,
+		arg.IndexRetryable,
+	)
 	return err
 }
 
@@ -300,19 +306,22 @@ func (q *Queries) FinishIndexing(ctx context.Context, arg FinishIndexingParams) 
 }
 
 const listDocuments = `-- name: ListDocuments :many
-SELECT id, title, filename, status, error, created_at, updated_at, published
-FROM documents WHERE tenant_id = $1 AND telegram_bot_id IS NULL ORDER BY created_at DESC, id
+SELECT d.id, d.title, d.filename, d.status, d.error, d.created_at, d.updated_at, d.published, d.index_retryable,
+       (SELECT count(*) FROM chunks c WHERE c.document_id = d.id AND c.tenant_id = d.tenant_id)::bigint AS chunks
+FROM documents d WHERE d.tenant_id = $1 AND d.telegram_bot_id IS NULL ORDER BY d.created_at DESC, d.id
 `
 
 type ListDocumentsRow struct {
-	ID        uuid.UUID
-	Title     string
-	Filename  string
-	Status    string
-	Error     pgtype.Text
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Published bool
+	ID             uuid.UUID
+	Title          string
+	Filename       string
+	Status         string
+	Error          pgtype.Text
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Published      bool
+	IndexRetryable bool
+	Chunks         int64
 }
 
 func (q *Queries) ListDocuments(ctx context.Context, tenantID uuid.UUID) ([]ListDocumentsRow, error) {
@@ -333,6 +342,8 @@ func (q *Queries) ListDocuments(ctx context.Context, tenantID uuid.UUID) ([]List
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.Published,
+			&i.IndexRetryable,
+			&i.Chunks,
 		); err != nil {
 			return nil, err
 		}
@@ -396,6 +407,26 @@ func (q *Queries) ListTelegramDocuments(ctx context.Context, arg ListTelegramDoc
 		return nil, err
 	}
 	return items, nil
+}
+
+const retryDocument = `-- name: RetryDocument :execrows
+UPDATE documents SET status = 'pending', error = NULL, index_retryable = false,
+    embed_model = $3, updated_at = now()
+WHERE tenant_id = $1 AND id = $2 AND telegram_bot_id IS NULL AND status = 'failed' AND index_retryable
+`
+
+type RetryDocumentParams struct {
+	TenantID   uuid.UUID
+	ID         uuid.UUID
+	EmbedModel string
+}
+
+func (q *Queries) RetryDocument(ctx context.Context, arg RetryDocumentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, retryDocument, arg.TenantID, arg.ID, arg.EmbedModel)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const searchChunks = `-- name: SearchChunks :many
@@ -508,7 +539,7 @@ func (q *Queries) SetDocumentPublication(ctx context.Context, arg SetDocumentPub
 }
 
 const startIndexing = `-- name: StartIndexing :one
-UPDATE documents SET status = 'indexing', updated_at = now(), error = NULL
+UPDATE documents SET status = 'indexing', updated_at = now(), error = NULL, index_retryable = false
 WHERE tenant_id = $1 AND id = $2 AND status IN ('pending', 'indexing')
 RETURNING filename, original, embed_model
 `
@@ -555,4 +586,20 @@ func (q *Queries) TelegramDocumentUsage(ctx context.Context, arg TelegramDocumen
 	var i TelegramDocumentUsageRow
 	err := row.Scan(&i.Total, &i.UserBytes, &i.UserFiles)
 	return i, err
+}
+
+const waitForIndexRetry = `-- name: WaitForIndexRetry :exec
+UPDATE documents SET status = 'pending', updated_at = now(), error = $3
+WHERE tenant_id = $1 AND id = $2 AND status = 'indexing'
+`
+
+type WaitForIndexRetryParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Error    pgtype.Text
+}
+
+func (q *Queries) WaitForIndexRetry(ctx context.Context, arg WaitForIndexRetryParams) error {
+	_, err := q.db.Exec(ctx, waitForIndexRetry, arg.TenantID, arg.ID, arg.Error)
+	return err
 }

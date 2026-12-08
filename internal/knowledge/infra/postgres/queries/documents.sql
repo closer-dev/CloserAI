@@ -4,14 +4,20 @@ VALUES ($1, $2, 'file', $3, $4, $5)
 RETURNING id, title, filename, status, error, created_at, updated_at;
 
 -- name: ListDocuments :many
-SELECT id, title, filename, status, error, created_at, updated_at, published
-FROM documents WHERE tenant_id = $1 AND telegram_bot_id IS NULL ORDER BY created_at DESC, id;
+SELECT d.id, d.title, d.filename, d.status, d.error, d.created_at, d.updated_at, d.published, d.index_retryable,
+       (SELECT count(*) FROM chunks c WHERE c.document_id = d.id AND c.tenant_id = d.tenant_id)::bigint AS chunks
+FROM documents d WHERE d.tenant_id = $1 AND d.telegram_bot_id IS NULL ORDER BY d.created_at DESC, d.id;
+
+-- name: RetryDocument :execrows
+UPDATE documents SET status = 'pending', error = NULL, index_retryable = false,
+    embed_model = $3, updated_at = now()
+WHERE tenant_id = $1 AND id = $2 AND telegram_bot_id IS NULL AND status = 'failed' AND index_retryable;
 
 -- name: DeleteDocument :execrows
 DELETE FROM documents WHERE tenant_id = $1 AND id = $2 AND telegram_bot_id IS NULL;
 
 -- name: StartIndexing :one
-UPDATE documents SET status = 'indexing', updated_at = now(), error = NULL
+UPDATE documents SET status = 'indexing', updated_at = now(), error = NULL, index_retryable = false
 WHERE tenant_id = $1 AND id = $2 AND status IN ('pending', 'indexing')
 RETURNING filename, original, embed_model;
 
@@ -20,7 +26,11 @@ UPDATE documents SET status = 'ready', updated_at = now(), error = NULL
 WHERE tenant_id = $1 AND id = $2 AND status = 'indexing';
 
 -- name: FailIndexing :exec
-UPDATE documents SET status = 'failed', updated_at = now(), error = $3
+UPDATE documents SET status = 'failed', updated_at = now(), error = $3, index_retryable = $4
+WHERE tenant_id = $1 AND id = $2 AND status = 'indexing';
+
+-- name: WaitForIndexRetry :exec
+UPDATE documents SET status = 'pending', updated_at = now(), error = $3
 WHERE tenant_id = $1 AND id = $2 AND status = 'indexing';
 
 -- name: AddChunk :exec

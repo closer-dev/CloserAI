@@ -19,6 +19,10 @@ func (s *Service) List(ctx context.Context, tenant uuid.UUID, filter domain.Filt
 	return s.repo.ListConversations(ctx, tenant, filter)
 }
 
+func (s *Service) Counts(ctx context.Context, tenant uuid.UUID, bot uuid.NullUUID) (map[kernel.ConversationStatus]int64, error) {
+	return s.repo.CountConversationsByStatus(ctx, tenant, bot)
+}
+
 func (s *Service) Detail(ctx context.Context, tenant, id uuid.UUID, before int64) (domain.Conversation, []domain.Message, error) {
 	conv, err := s.repo.GetConversation(ctx, tenant, id)
 	if err != nil {
