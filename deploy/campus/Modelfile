@@ -1,0 +1,4 @@
+FROM ./bge-m3-Q2_K.gguf
+PARAMETER num_ctx 1024
+PARAMETER num_batch 1024
+PARAMETER num_thread 1
