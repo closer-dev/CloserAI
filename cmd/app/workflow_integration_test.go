@@ -110,6 +110,28 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 			}
 			albums <- sent
 			fmt.Fprint(w, `{"ok":true,"result":[]}`)
+		case strings.HasSuffix(r.URL.Path, "/sendPhoto"):
+			if err := r.ParseMultipartForm(1 << 20); err != nil {
+				http.Error(w, "invalid form", 400)
+				return
+			}
+			defer r.MultipartForm.RemoveAll()
+			photo, _, err := r.FormFile("photo")
+			if err != nil {
+				http.Error(w, "missing photo", 400)
+				return
+			}
+			photo.Close()
+			if r.FormValue("caption") == "" || r.FormValue("reply_markup") == "" || r.FormValue("reply_parameters") == "" {
+				http.Error(w, "missing caption, menu or reply", 400)
+				return
+			}
+			sendCalls.Add(1)
+			if r.FormValue("chat_id") == "43" {
+				fmt.Fprint(w, `{"ok":false,"error_code":403,"description":"bot was blocked"}`)
+				return
+			}
+			fmt.Fprintf(w, `{"ok":true,"result":{"message_id":%d}}`, 1000+messageID.Add(1))
 		case strings.HasSuffix(r.URL.Path, "/sendMessage"):
 			var message telegramReply
 			if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
@@ -135,6 +157,7 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	t.Setenv("DATABASE_URL", database)
 	t.Setenv("JWT_SECRET", "integration-secret-for-token-signing")
 	t.Setenv("ENCRYPTION_KEY", "ZGV2LWVuY3J5cHRpb24ta2V5LTMyLWJ5dGVzLWxvbmc=")
+	t.Setenv("JOBS_MAX_WORKERS", "1")
 	t.Setenv("TG_MODE", "polling")
 	t.Setenv("TG_BOT_TOKEN", "")
 	t.Setenv("TG_API_URL", telegram.URL)
@@ -142,6 +165,8 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	require.NoError(t, err)
 	platform, err := newPlatform(ctx, cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), pool)
 	require.NoError(t, err)
+	started := make(chan struct{}, 1)
+	interrupted := make(chan struct{}, 1)
 	platform.LLM = llm.Fake{
 		EmbedFunc: func(_ context.Context, texts []string) ([][]float32, error) {
 			vectors := make([][]float32, len(texts))
@@ -151,7 +176,16 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 			}
 			return vectors, nil
 		},
-		ChatFunc: func(_ context.Context, input []llm.Message, _ llm.ChatOptions) (string, error) {
+		ChatFunc: func(generation context.Context, input []llm.Message, opts llm.ChatOptions) (string, error) {
+			if opts.JSONSchema != nil {
+				return `{"replies":[{"messages":[1,2],"text":"С учётом уточнения — два дня.","sources":[1]}]}`, nil
+			}
+			if strings.Contains(input[1].Content, "Проверка прерывания") {
+				started <- struct{}{}
+				<-generation.Done()
+				interrupted <- struct{}{}
+				return "", generation.Err()
+			}
 			for _, item := range input {
 				if strings.Contains(item.Content, "Личный проект Фиалка") {
 					return "В личном документе указан код 91827. [1]", nil
@@ -293,6 +327,15 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
             WHERE tenant_id=$1 AND status='closed' AND closed_at IS NOT NULL`, owner.TenantID).Scan(&count)
 		return err == nil && count == 2
 	}, 10*time.Second, 50*time.Millisecond)
+	require.Equal(t, http.StatusOK, deliver(bot.WebhookSecret, 701, 58, "Проверка прерывания: когда доставка?"))
+	nextTelegramEvent(t, started)
+	require.Equal(t, http.StatusOK, deliver(bot.WebhookSecret, 702, 58, "Имею в виду после оплаты"))
+	nextTelegramEvent(t, interrupted)
+	burst := nextTelegramEvent(t, replies)
+	require.EqualValues(t, 701, burst.Reply.MessageID)
+	require.Contains(t, burst.Text, "два дня")
+	require.Equal(t, http.StatusOK, deliver(bot.WebhookSecret, 702, 58, "Имею в виду после оплаты"))
+	require.Never(t, func() bool { return len(replies) > 0 }, 400*time.Millisecond, 40*time.Millisecond)
 	deliverJSON := func(payload string) {
 		t.Helper()
 		res := request(http.MethodPost, hook, strings.NewReader(payload), "application/json", bot.WebhookSecret, nil)

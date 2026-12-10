@@ -160,6 +160,11 @@ func (s *Service) changeStatus(ctx context.Context, conv domain.Conversation, ne
 }
 
 func (s *Service) recordStatus(ctx context.Context, conv domain.Conversation, next kernel.ConversationStatus, actor uuid.NullUUID, now time.Time, text string) error {
+	if next != kernel.StatusBot {
+		if err := s.repo.FinishQuestions(ctx, conv.TenantID, conv.ID, nil); err != nil {
+			return err
+		}
+	}
 	msg, _, err := s.repo.AddMessage(ctx, conv.TenantID, domain.Message{
 		ConversationID: conv.ID, Sender: kernel.SenderSystem, Text: text, CreatedAt: now,
 	})

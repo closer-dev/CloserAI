@@ -37,8 +37,8 @@ func guide(sections ...section) commandReply {
 func welcomeGuide() commandReply {
 	return guide(
 		section{channel.TextHeading, "👋 CloserAI · Поддержка"},
-		section{channel.TextPlain, "Напишите вопрос или выберите пример в меню. Если у вас есть свой документ, прикрепите его в этом чате."},
-		section{channel.TextQuote, "«Какой срок доставки?»\n«Как оформить возврат?»"},
+		section{channel.TextPlain, "Задайте вопрос своими словами. Можно писать в несколько сообщений: пока я готовлю ответ, присылайте уточнения сюда."},
+		section{channel.TextQuote, "«Сколько идёт доставка?» → «В Казань»"},
 		section{channel.TextPlain, "📚 Вопросы — готовые примеры\n📂 Мои файлы — загрузка и вопросы по документам\n👤 Специалист — помощь человека"},
 	)
 }
@@ -46,7 +46,7 @@ func welcomeGuide() commandReply {
 func helpGuide() commandReply {
 	return guide(
 		section{channel.TextHeading, "💬 Что можно спросить у CloserAI"},
-		section{channel.TextPlain, "Напишите вопрос обычным текстом. Лучше всего работают конкретные вопросы, на которые есть ответ в базе знаний."},
+		section{channel.TextPlain, "Можно дописать детали, пока я печатаю. Чтобы вернуться к прошлой теме, нажмите «Ответить» на моём сообщении и задайте уточнение."},
 		section{channel.TextHeading, "📚 По базе знаний"},
 		section{channel.TextQuote, "Сколько длится доставка?\nКак оформить возврат?"},
 		section{channel.TextHeading, "📎 По своему документу"},

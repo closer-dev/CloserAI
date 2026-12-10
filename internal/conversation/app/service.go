@@ -48,6 +48,7 @@ type ReplyScheduler interface {
 
 // AnswerRequest — вопрос клиента, на который нужен ответ бота.
 type AnswerRequest struct {
+	Quotes         []string
 	TenantID       uuid.UUID
 	BotID          uuid.UUID
 	ConversationID uuid.UUID
@@ -63,6 +64,7 @@ type Answer struct {
 }
 
 type AnswerProvider interface {
+	AnswerSeries(context.Context, AnswerRequest, []string) ([]kernel.ReplyPart, error)
 	Answer(context.Context, AnswerRequest) (Answer, error)
 }
 
@@ -84,6 +86,7 @@ type Deps struct {
 }
 
 type Service struct {
+	turns   activeTurns
 	repo    domain.Repository
 	tx      TxManager
 	events  Events
@@ -121,14 +124,15 @@ type CustomerProfile struct {
 
 // Incoming — текстовое сообщение клиента боту (в личном чате).
 type Incoming struct {
-	TenantID    uuid.UUID
-	BotID       uuid.UUID
-	Customer    CustomerProfile
-	Text        string
-	Attachment  bool
-	ChatID      int64
-	TgMessageID int64
-	SentAt      time.Time // zero — сейчас
+	QuotedAnswer string
+	TenantID     uuid.UUID
+	BotID        uuid.UUID
+	Customer     CustomerProfile
+	Text         string
+	Attachment   bool
+	ChatID       int64
+	TgMessageID  int64
+	SentAt       time.Time // zero — сейчас
 }
 
 // HandleIncoming сохраняет сообщение клиента в его открытый диалог (создавая
@@ -147,7 +151,8 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 		sentAt = s.now()
 	}
 
-	return s.tx.Do(ctx, func(ctx context.Context) error {
+	var queued ReplyTask
+	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		if in.ChatID != 0 && in.TgMessageID > 0 {
 			added, err := s.repo.ReceiveTelegram(ctx, in.TenantID, in.BotID, in.ChatID, in.TgMessageID)
 			if err != nil || !added {
@@ -183,10 +188,24 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 		if !s.canReply(conv, msg) {
 			return nil
 		}
-		return s.replies.ScheduleReply(ctx, ReplyTask{
-			TenantID: in.TenantID, ConversationID: conv.ID, MessageID: msg.ID,
-		})
+		task := ReplyTask{TenantID: in.TenantID, ConversationID: conv.ID, MessageID: msg.ID}
+		if isQuestion(msg) {
+			if err := s.repo.QueueQuestion(ctx, conv.TenantID, conv.ID, msg.ID, in.QuotedAnswer); err != nil {
+				return err
+			}
+			queued = task
+		} else if msg.Command() == "/operator" && conv.BotReplies() {
+			if err := s.repo.FinishQuestions(ctx, conv.TenantID, conv.ID, nil); err != nil {
+				return err
+			}
+			queued = task
+		}
+		return s.replies.ScheduleReply(ctx, task)
 	})
+	if err == nil && queued.MessageID != 0 {
+		s.turns.notify(queued)
+	}
+	return err
 }
 
 // ---------- ответ бота (из фоновой задачи) ----------
@@ -195,6 +214,13 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 // ответом AnswerProvider. Если диалог за это время забрал оператор, бот молчит.
 // Ошибки с ErrPermanent повторять нельзя, остальные — можно.
 func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
+	return s.reply(ctx, t, true)
+}
+
+// ReplyLegacy finishes jobs created by the previous binary before pending replies existed.
+func (s *Service) ReplyLegacy(ctx context.Context, t ReplyTask) error { return s.reply(ctx, t, false) }
+
+func (s *Service) reply(ctx context.Context, t ReplyTask, grouped bool) error {
 	conv, err := s.repo.GetConversation(ctx, t.TenantID, t.ConversationID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil // диалог удалён вместе с ботом
@@ -214,7 +240,13 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 		return nil
 	}
 
+	if grouped && isQuestion(question) {
+		return s.replyTurn(ctx, conv)
+	}
 	command := question.Command()
+	if command == "" {
+		command = courtesy(question.Text)
+	}
 	var greeting string
 	var answer Answer
 	switch {
@@ -252,12 +284,14 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 			}
 			presentation = s.keyboard(status, response.showTopics)
 			presentation.Sections = response.sections
+			presentation.WelcomePhoto = command == domain.StartCommand && current.BotReplies()
 		case answer.Handoff:
 			response.text += "\n\n" + reference(current)
 			response.nextStatus = kernel.StatusWaitingOperator
 			response.statusNote = "Диалог передан специалисту."
 			presentation = s.keyboard(response.nextStatus, false)
 		}
+		presentation.ReplyTo = question.TgMessageID
 		if strings.TrimSpace(response.text) == "" {
 			return nil
 		}
@@ -285,6 +319,9 @@ func (s *Service) answerQuestion(ctx context.Context, conv domain.Conversation, 
 	if err != nil {
 		return Answer{}, err
 	}
+	if question.QuotedAnswer != "" {
+		history = append(history, domain.Message{Sender: kernel.SenderBot, Text: question.QuotedAnswer})
+	}
 	start := time.Now()
 	stopTyping := s.typingWhile(ctx, conv)
 	defer stopTyping()
@@ -298,6 +335,9 @@ func (s *Service) answerQuestion(ctx context.Context, conv domain.Conversation, 
 }
 
 func (s *Service) typingWhile(ctx context.Context, conv domain.Conversation) context.CancelFunc {
+	if conv.Demo {
+		return func() {}
+	}
 	typingCtx, stop := context.WithCancel(ctx)
 	s.sender.Typing(typingCtx, conv.BotID, conv.ChatID)
 	go func() {

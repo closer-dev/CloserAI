@@ -21,11 +21,12 @@ type memRepo struct {
 	customers map[int64]domain.Customer
 	convs     map[uuid.UUID]domain.Conversation
 	messages  []domain.Message
+	pending   map[int64]bool
 	failAdd   error
 }
 
 func newRepo() *memRepo {
-	return &memRepo{customers: map[int64]domain.Customer{}, convs: map[uuid.UUID]domain.Conversation{}}
+	return &memRepo{pending: map[int64]bool{}, customers: map[int64]domain.Customer{}, convs: map[uuid.UUID]domain.Conversation{}}
 }
 
 func (r *memRepo) UpsertCustomer(_ context.Context, c domain.Customer) (domain.Customer, error) {

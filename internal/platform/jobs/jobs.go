@@ -37,6 +37,9 @@ import (
 // что большое число здесь не ускорит работу.
 const DefaultMaxWorkers = 4
 
+// InboxQueue keeps short inbound writes available while model workers are busy.
+const InboxQueue = "telegram_inbox"
+
 var ErrNotStarted = errors.New("jobs: очередь ещё не запущена (Start не вызван)")
 
 type Config struct {
@@ -103,7 +106,7 @@ func (q *Queue) Start(ctx context.Context) error {
 	cfg := &river.Config{Logger: q.log}
 	if q.nWorkers > 0 {
 		cfg.Workers = q.workers
-		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: q.cfg.MaxWorkers}}
+		cfg.Queues = map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: q.cfg.MaxWorkers}, InboxQueue: {MaxWorkers: 1}}
 		cfg.PeriodicJobs = q.periodic
 	} else if len(q.periodic) > 0 {
 		return errors.New("jobs: есть периодические задачи, но не зарегистрировано ни одного воркера")

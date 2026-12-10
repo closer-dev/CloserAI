@@ -78,13 +78,14 @@ func (i inbox) Deliver(ctx context.Context, m tgdomain.Inbound) error {
 		return i.features.personal(ctx, m, action, argument)
 	}
 	in := convapp.Incoming{
-		TenantID:    m.TenantID,
-		BotID:       m.BotID,
-		Text:        m.Message.Text,
-		Attachment:  m.Message.Attachment,
-		ChatID:      m.Message.ChatID,
-		TgMessageID: m.Message.ID,
-		SentAt:      m.Message.Date,
+		QuotedAnswer: m.Message.ReplyText,
+		TenantID:     m.TenantID,
+		BotID:        m.BotID,
+		Text:         m.Message.Text,
+		Attachment:   m.Message.Attachment,
+		ChatID:       m.Message.ChatID,
+		TgMessageID:  m.Message.ID,
+		SentAt:       m.Message.Date,
 	}
 	if f := m.Message.From; f != nil {
 		in.Customer = convapp.CustomerProfile{
@@ -134,9 +135,24 @@ type ragAnswers struct {
 }
 
 func (a ragAnswers) Answer(ctx context.Context, req convapp.AnswerRequest) (convapp.Answer, error) {
-	b, err := a.bots.Get(ctx, req.TenantID, req.BotID)
+	request, err := a.request(ctx, req)
 	if err != nil {
 		return convapp.Answer{}, err
+	}
+	result, err := a.service.Answer(ctx, request)
+	return convapp.Answer{Text: result.Text, Sources: result.Sources, Handoff: result.Handoff, Reason: result.Reason}, err
+}
+func (a ragAnswers) AnswerSeries(ctx context.Context, req convapp.AnswerRequest, texts []string) ([]kernel.ReplyPart, error) {
+	request, err := a.request(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return a.service.AnswerSeries(ctx, request, texts)
+}
+func (a ragAnswers) request(ctx context.Context, req convapp.AnswerRequest) (rag.Request, error) {
+	b, err := a.bots.Get(ctx, req.TenantID, req.BotID)
+	if err != nil {
+		return rag.Request{}, err
 	}
 	history := make([]rag.Turn, 0, len(req.History))
 	for _, message := range req.History {
@@ -145,9 +161,8 @@ func (a ragAnswers) Answer(ctx context.Context, req convapp.AnswerRequest) (conv
 		}
 		history = append(history, rag.Turn{Role: string(message.Sender), Text: message.Text})
 	}
-	result, err := a.service.Answer(ctx, rag.Request{
+	return rag.Request{
 		TenantID: req.TenantID, SystemPrompt: b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold),
-		Question: req.Question, History: history,
-	})
-	return convapp.Answer{Text: result.Text, Sources: result.Sources, Handoff: result.Handoff, Reason: result.Reason}, err
+		Question: req.Question, History: history, Quotes: req.Quotes,
+	}, nil
 }
