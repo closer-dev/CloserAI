@@ -60,7 +60,7 @@ func violation(ctx, layer, imp string) string {
 		if imp == "github.com/google/uuid" || imp == "github.com/stretchr/testify/require" {
 			return ""
 		}
-		if imp == module+"kernel" {
+		if imp == module+"kernel" || strings.HasPrefix(imp, module+"kernel/") {
 			return ""
 		}
 		if isProject || strings.Contains(imp, ".") {
@@ -70,7 +70,7 @@ func violation(ctx, layer, imp string) string {
 		if imp == "github.com/google/uuid" || imp == "github.com/stretchr/testify/require" {
 			return ""
 		}
-		if imp == module+"kernel" || strings.HasPrefix(imp, own+"domain") {
+		if imp == module+"kernel" || strings.HasPrefix(imp, module+"kernel/") || strings.HasPrefix(imp, own+"domain") {
 			return ""
 		}
 		if isProject || strings.Contains(imp, ".") {
@@ -109,15 +109,21 @@ func imports(t *testing.T, path string) []string {
 // TestKernel: общее ядро (типы и доменные события) не тянет за собой ни
 // инфраструктуру, ни контексты — иначе его нельзя импортировать из domain.
 func TestKernel(t *testing.T) {
-	files, err := filepath.Glob(filepath.Join("..", "kernel", "*.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, f := range files {
-		for _, imp := range imports(t, f) {
+	err := filepath.WalkDir(filepath.Join("..", "kernel"), func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") {
+			return nil
+		}
+		for _, imp := range imports(t, path) {
 			if (imp != "github.com/google/uuid" && strings.Contains(imp, ".")) || strings.HasPrefix(imp, "closerai/") {
-				t.Errorf("%s: импорт %q: kernel может зависеть только от uuid и стандартной библиотеки", f, imp)
+				t.Errorf("%s: импорт %q: kernel может зависеть только от uuid и стандартной библиотеки", path, imp)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }

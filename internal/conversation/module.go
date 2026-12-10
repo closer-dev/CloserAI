@@ -9,7 +9,11 @@
 package conversation
 
 import (
+	"closerai/internal/conversation/api"
+	"closerai/internal/kernel/channel"
+	"github.com/gin-gonic/gin"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"time"
 
 	"closerai/internal/conversation/app"
 	convjobs "closerai/internal/conversation/infra/jobs"
@@ -18,13 +22,15 @@ import (
 )
 
 type Deps struct {
-	Pool    *pgxpool.Pool
-	Tx      app.TxManager
-	Events  app.Events
-	Jobs    *jobs.Queue
-	Answers app.AnswerProvider
-	Bots    app.BotProfile
-	Sender  app.Sender
+	Pool       *pgxpool.Pool
+	Tx         app.TxManager
+	Events     app.Events
+	Jobs       *jobs.Queue
+	Answers    app.AnswerProvider
+	Bots       app.BotProfile
+	Sender     channel.Sender
+	CloseAfter time.Duration
+	DemoFAQ    bool
 }
 
 type Module struct {
@@ -41,10 +47,16 @@ func New(d Deps) (*Module, error) {
 		Answers: d.Answers,
 		Bots:    d.Bots,
 		Sender:  d.Sender,
+		DemoFAQ: d.DemoFAQ,
 	})
 	if err != nil {
 		return nil, err
 	}
 	jobs.Register(d.Jobs, &convjobs.ReplyWorker{Service: svc})
+	if d.CloseAfter > 0 {
+		convjobs.RegisterAutoClose(d.Jobs, svc, d.CloseAfter)
+	}
 	return &Module{Service: svc}, nil
 }
+
+func (m *Module) Routes(r gin.IRouter) { api.Routes(r, m.Service) }

@@ -4,6 +4,7 @@ package config
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/caarlos0/env/v11"
 )
@@ -27,11 +28,20 @@ type Config struct {
 
 	TelegramMode string `env:"TG_MODE" envDefault:"polling"` // webhook (нужен HTTPS) | polling
 	// TG_API_URL — свой сервер Bot API; пусто — https://api.telegram.org.
-	TelegramAPIURL string `env:"TG_API_URL"`
+	TelegramDemoFAQ       bool          `env:"TG_DEMO_FAQ"`
+	TelegramAPIURL        string        `env:"TG_API_URL"`
+	TelegramBotToken      string        `env:"TG_BOT_TOKEN"`
+	TelegramBotOwnerEmail string        `env:"TG_BOT_OWNER_EMAIL"`
+	ConversationAutoClose time.Duration `env:"CONVERSATION_AUTO_CLOSE" envDefault:"24h"`
 
-	OllamaURL     string `env:"OLLAMA_URL" envDefault:"http://localhost:11434"`
-	LLMChatModel  string `env:"LLM_CHAT_MODEL" envDefault:"qwen2.5:3b-instruct"`
-	LLMEmbedModel string `env:"LLM_EMBED_MODEL" envDefault:"bge-m3"`
+	OllamaURL            string `env:"OLLAMA_URL" envDefault:"http://localhost:11434"`
+	LLMChatModel         string `env:"LLM_CHAT_MODEL" envDefault:"qwen2.5:3b-instruct"`
+	LLMChatAPIURL        string `env:"LLM_CHAT_API_URL"`
+	LLMChatAPIKey        string `env:"LLM_CHAT_API_KEY"`
+	LLMEmbedModel        string `env:"LLM_EMBED_MODEL" envDefault:"bge-m3"`
+	RAGContextTokens     int    `env:"RAG_CONTEXT_TOKENS" envDefault:"8192"`
+	RAGChunkRunes        int    `env:"RAG_CHUNK_RUNES" envDefault:"1500"`
+	RAGChunkOverlapRunes int    `env:"RAG_CHUNK_OVERLAP_RUNES" envDefault:"150"`
 
 	// Фоновые задачи (river): сколько выполняется одновременно.
 	JobsMaxWorkers int `env:"JOBS_MAX_WORKERS" envDefault:"4"`
@@ -49,6 +59,18 @@ func Load() (Config, error) {
 	if cfg.TelegramMode == "webhook" && !strings.HasPrefix(cfg.PublicURL, "https://") {
 		return Config{}, fmt.Errorf("config: TG_MODE=webhook требует PUBLIC_URL с https://, сейчас %q "+
 			"(для локальной разработки используйте TG_MODE=polling)", cfg.PublicURL)
+	}
+	if strings.TrimSpace(cfg.TelegramBotToken) != "" && (!cfg.IsDev() || cfg.TelegramMode != "polling") {
+		return Config{}, fmt.Errorf("config: TG_BOT_TOKEN предназначен для APP_ENV=dev и TG_MODE=polling")
+	}
+	if cfg.ConversationAutoClose < 0 || (cfg.ConversationAutoClose > 0 && cfg.ConversationAutoClose < time.Minute) {
+		return Config{}, fmt.Errorf("config: CONVERSATION_AUTO_CLOSE должен быть 0 или не меньше 1m")
+	}
+	if cfg.RAGContextTokens < 4096 || cfg.RAGContextTokens > 65536 {
+		return Config{}, fmt.Errorf("config: RAG_CONTEXT_TOKENS должен быть 4096..65536")
+	}
+	if cfg.RAGChunkRunes < 32 || cfg.RAGChunkRunes > 4000 || cfg.RAGChunkOverlapRunes < 0 || cfg.RAGChunkOverlapRunes >= cfg.RAGChunkRunes/2 {
+		return Config{}, fmt.Errorf("config: размер чанка 32..4000 рун, перекрытие меньше половины размера")
 	}
 	return cfg, nil
 }

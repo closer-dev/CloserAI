@@ -11,11 +11,13 @@ import (
 
 	"closerai/internal/conversation/domain"
 	"closerai/internal/kernel"
+	"closerai/internal/kernel/channel"
 )
 
 // ---------- фейки портов ----------
 
 type memRepo struct {
+	domain.Repository
 	customers map[int64]domain.Customer
 	convs     map[uuid.UUID]domain.Conversation
 	messages  []domain.Message
@@ -64,6 +66,30 @@ func (r *memRepo) GetConversation(_ context.Context, tenantID, id uuid.UUID) (do
 	return c, nil
 }
 
+func (r *memRepo) LockConversation(ctx context.Context, tenant, id uuid.UUID) (domain.Conversation, error) {
+	return r.GetConversation(ctx, tenant, id)
+}
+
+func (r *memRepo) SetStatus(_ context.Context, c domain.Conversation, next kernel.ConversationStatus, _ time.Time) (bool, error) {
+	current, ok := r.convs[c.ID]
+	if !ok || current.Status != c.Status {
+		return false, nil
+	}
+	current.Status = next
+	r.convs[c.ID] = current
+	return true, nil
+}
+
+func (r *memRepo) ListMessages(_ context.Context, _ uuid.UUID, conv uuid.UUID, before int64, limit int32) ([]domain.Message, error) {
+	var messages []domain.Message
+	for _, m := range r.messages {
+		if m.ConversationID == conv && (before == 0 || m.ID < before) {
+			messages = append(messages, m)
+		}
+	}
+	return messages[max(0, len(messages)-int(limit)):], nil
+}
+
 func (r *memRepo) AddMessage(_ context.Context, _ uuid.UUID, m domain.Message) (domain.Message, bool, error) {
 	if r.failAdd != nil {
 		return domain.Message{}, false, r.failAdd
@@ -107,9 +133,9 @@ type fakeAnswers struct {
 	err   error
 }
 
-func (f *fakeAnswers) Answer(_ context.Context, r AnswerRequest) (string, error) {
+func (f *fakeAnswers) Answer(_ context.Context, r AnswerRequest) (Answer, error) {
 	f.asked = append(f.asked, r)
-	return "ответ на: " + r.Question, f.err
+	return Answer{Text: "ответ на: " + r.Question}, f.err
 }
 
 type fakeBots struct{ greeting string }
@@ -125,17 +151,19 @@ type sent struct {
 }
 
 type fakeSender struct {
-	sent   []sent
-	typing int
-	err    error
+	sent          []sent
+	presentations []channel.Presentation
+	typing        int
+	err           error
 }
 
 func (f *fakeSender) Typing(context.Context, uuid.UUID, int64) { f.typing++ }
-func (f *fakeSender) Send(_ context.Context, bot uuid.UUID, chat int64, text string) (int64, error) {
+func (f *fakeSender) Send(_ context.Context, bot uuid.UUID, chat int64, text string, presentation channel.Presentation) (int64, error) {
 	if f.err != nil {
 		return 0, f.err
 	}
 	f.sent = append(f.sent, sent{bot, chat, text})
+	f.presentations = append(f.presentations, presentation)
 	return int64(1000 + len(f.sent)), nil
 }
 
@@ -264,7 +292,8 @@ func TestReplyStartSendsGreeting(t *testing.T) {
 
 	e = setup(t, "")
 	require.NoError(t, e.svc.Reply(context.Background(), e.handleAndTask(t, "/start")))
-	require.Equal(t, domain.DefaultGreeting, e.sender.sent[0].text)
+	require.Equal(t, welcomeGuide().text, e.sender.sent[0].text)
+	require.NotEmpty(t, e.sender.presentations[0].Sections)
 }
 
 func TestReplySkippedWhenOperatorTookOver(t *testing.T) {

@@ -61,6 +61,9 @@ func (p *Provider) Chat(ctx context.Context, msgs []llm.Message, opts llm.ChatOp
 	if opts.MaxTokens > 0 {
 		req.Options["num_predict"] = opts.MaxTokens
 	}
+	if opts.ContextTokens > 0 {
+		req.Options["num_ctx"] = opts.ContextTokens
+	}
 	if opts.JSONSchema != nil {
 		schema, err := json.Marshal(opts.JSONSchema)
 		if err != nil {

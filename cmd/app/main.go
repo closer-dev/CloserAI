@@ -17,10 +17,14 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"closerai/internal/auth"
+	authapi "closerai/internal/auth/api"
 	authapp "closerai/internal/auth/app"
 	"closerai/internal/bot"
+	botdomain "closerai/internal/bot/domain"
 	"closerai/internal/conversation"
 	convapp "closerai/internal/conversation/app"
+	"closerai/internal/knowledge"
+	knowledgedomain "closerai/internal/knowledge/domain"
 	"closerai/internal/platform/config"
 	"closerai/internal/platform/crypto"
 	"closerai/internal/platform/db"
@@ -28,9 +32,12 @@ import (
 	"closerai/internal/platform/httpx"
 	"closerai/internal/platform/jobs"
 	"closerai/internal/platform/llm"
+	"closerai/internal/platform/llm/chatapi"
 	"closerai/internal/platform/llm/ollama"
 	"closerai/internal/platform/logger"
 	"closerai/internal/platform/mailer"
+	"closerai/internal/rag"
+	ragapi "closerai/internal/rag/api"
 	"closerai/internal/telegram"
 	"closerai/internal/tenant"
 	"closerai/web"
@@ -82,6 +89,18 @@ func run() error {
 		return err
 	}
 	// Приём апдейтов — после очереди: на каждое сообщение ставится задача ответа.
+	if cfg.IsDev() && strings.TrimSpace(cfg.TelegramBotToken) != "" {
+		botCtx, cancel := context.WithTimeout(ctx, 50*time.Second)
+		if err := configureTestBot(botCtx, cfg, pool, mods); err != nil {
+			log.Warn("тестовый бот не настроен полностью", "err", err)
+		}
+		cancel()
+	}
+	if cfg.TelegramMode == "webhook" {
+		if err := mods.Bot.Service.RestoreWebhooks(ctx); err != nil {
+			log.Warn("часть вебхуков не удалось восстановить", "err", err)
+		}
+	}
 	if err := mods.Telegram.Start(ctx); err != nil {
 		return err
 	}
@@ -123,7 +142,7 @@ type platform struct {
 	Tx     *db.TxManager
 	Events *eventbus.Bus // доменные события (kernel.Event)
 	Jobs   *jobs.Queue   // фоновые задачи (river)
-	LLM    llm.Provider  // Ollama; контексты получают его через свои порты в infra
+	LLM    llm.Provider
 	Mail   mailer.Sender
 	Cipher *crypto.Cipher // шифрование секретов (токены ботов)
 }
@@ -150,12 +169,20 @@ func newPlatform(ctx context.Context, cfg config.Config, log *slog.Logger, pool 
 	if err := ai.Ping(pingCtx); err != nil {
 		log.Warn("Ollama недоступна, ответы бота и индексация работать не будут", "url", cfg.OllamaURL, "err", err)
 	}
+	var provider llm.Provider = ai
+	if cfg.LLMChatAPIURL != "" || cfg.LLMChatAPIKey != "" {
+		provider, err = chatapi.New(cfg.LLMChatAPIURL, cfg.LLMChatAPIKey, cfg.LLMChatModel, ai)
+		if err != nil {
+			return nil, err
+		}
+		log.Info("external chat API configured", "model", cfg.LLMChatModel)
+	}
 	return &platform{
 		Pool:   pool,
 		Tx:     db.NewTxManager(pool),
 		Events: eventbus.New(log),
 		Jobs:   jobs.New(pool, log, jobs.Config{MaxWorkers: cfg.JobsMaxWorkers}),
-		LLM:    ai,
+		LLM:    provider,
 		Mail:   mail,
 		Cipher: cipher,
 	}, nil
@@ -163,6 +190,7 @@ func newPlatform(ctx context.Context, cfg config.Config, log *slog.Logger, pool 
 
 // modules — контексты, которым main управляет после сборки (запуск/остановка).
 type modules struct {
+	Bot      *bot.Module
 	Telegram *telegram.Module
 }
 
@@ -219,10 +247,17 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	// telegram и conversation зависят друг от друга (входящие ↔ отправка),
 	// поэтому telegram получает ссылку на сервис диалогов, который
 	// появится строкой ниже.
+	knowledgeMod := knowledge.New(pool, p.Jobs, p.LLM, cfg.LLMEmbedModel, knowledgedomain.ChunkOptions{
+		MaxRunes: cfg.RAGChunkRunes, OverlapRunes: cfg.RAGChunkOverlapRunes,
+	})
+	ragService := rag.New(knowledgeMod, p.LLM, cfg.RAGContextTokens)
+	features := &telegramFeatures{knowledge: knowledgeMod, rag: ragService, bots: botMod.Service}
 	var convSvc *convapp.Service
 	tgMod, err := telegram.New(telegram.Deps{
 		Bots:   botDirectory{bots: botMod.Service},
-		Inbox:  inbox{conv: &convSvc},
+		Inbox:  inbox{conv: &convSvc, features: features},
+		Inline: features,
+		Jobs:   p.Jobs,
 		Events: p.Events,
 		Log:    slog.Default(),
 		Mode:   cfg.TelegramMode,
@@ -231,14 +266,17 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	features.telegram = tgMod.Service
 	convMod, err := conversation.New(conversation.Deps{
-		Pool:    pool,
-		Tx:      p.Tx,
-		Events:  p.Events,
-		Jobs:    p.Jobs,
-		Answers: echoAnswers{}, // этап 4: rag
-		Bots:    botProfile{bots: botMod.Service},
-		Sender:  sender{tg: tgMod.Service},
+		Pool:       pool,
+		Tx:         p.Tx,
+		Events:     p.Events,
+		Jobs:       p.Jobs,
+		Answers:    ragAnswers{service: ragService, bots: botMod.Service},
+		CloseAfter: cfg.ConversationAutoClose,
+		DemoFAQ:    cfg.TelegramDemoFAQ,
+		Bots:       botProfile{bots: botMod.Service},
+		Sender:     sender{tg: tgMod.Service},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -254,9 +292,21 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	private := api.Group("", authMod.Middleware())
 	tenantMod.Routes(private)
 	botMod.Routes(private)
+	knowledgeMod.Routes(private)
+	convMod.Routes(private)
+	ragapi.Routes(private, ragService, func(c *gin.Context, id uuid.UUID) (string, float64, error) {
+		if id == uuid.Nil {
+			return "", botdomain.DefaultHandoffThreshold, nil
+		}
+		b, err := botMod.Service.Get(c.Request.Context(), authapi.FromContext(c).TenantID, id)
+		if errors.Is(err, botdomain.ErrNotFound) {
+			return "", 0, httpx.ErrNotFound
+		}
+		return b.Settings.SystemPrompt, float64(b.Settings.HandoffThreshold), err
+	})
 
-	r.NoRoute(httpx.SPA(web.Dist()))
-	return r, &modules{Telegram: tgMod}, nil
+	r.NoRoute(httpx.Frontend(web.Dist()))
+	return r, &modules{Telegram: tgMod, Bot: botMod}, nil
 }
 
 func newMailer(cfg config.Config) (mailer.Sender, error) {

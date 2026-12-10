@@ -13,6 +13,44 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countConversationsByStatus = `-- name: CountConversationsByStatus :many
+SELECT status, count(*)::bigint AS total
+FROM conversations
+WHERE tenant_id = $1
+  AND ($2::uuid IS NULL OR bot_id = $2)
+GROUP BY status
+`
+
+type CountConversationsByStatusParams struct {
+	TenantID uuid.UUID
+	BotID    uuid.NullUUID
+}
+
+type CountConversationsByStatusRow struct {
+	Status string
+	Total  int64
+}
+
+func (q *Queries) CountConversationsByStatus(ctx context.Context, arg CountConversationsByStatusParams) ([]CountConversationsByStatusRow, error) {
+	rows, err := q.db.Query(ctx, countConversationsByStatus, arg.TenantID, arg.BotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountConversationsByStatusRow{}
+	for rows.Next() {
+		var i CountConversationsByStatusRow
+		if err := rows.Scan(&i.Status, &i.Total); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getConversation = `-- name: GetConversation :one
 SELECT c.id, c.tenant_id, c.bot_id, c.customer_id, c.status, c.assigned_user_id, c.last_message_at, c.created_at, c.closed_at, cu.tg_user_id AS chat_id
 FROM conversations c
@@ -57,7 +95,7 @@ func (q *Queries) GetConversation(ctx context.Context, arg GetConversationParams
 }
 
 const getMessage = `-- name: GetMessage :one
-SELECT m.id, m.conversation_id, m.sender, m.user_id, m.text, m.tg_message_id, m.sources, m.created_at FROM messages m
+SELECT m.id, m.conversation_id, m.sender, m.user_id, m.text, m.tg_message_id, m.sources, m.created_at, m.attachment FROM messages m
 JOIN conversations c ON c.id = m.conversation_id
 WHERE c.tenant_id = $1 AND m.conversation_id = $2 AND m.id = $3
 `
@@ -80,6 +118,7 @@ func (q *Queries) GetMessage(ctx context.Context, arg GetMessageParams) (Message
 		&i.TgMessageID,
 		&i.Sources,
 		&i.CreatedAt,
+		&i.Attachment,
 	)
 	return i, err
 }
@@ -107,31 +146,40 @@ func (q *Queries) InsertConversation(ctx context.Context, arg InsertConversation
 }
 
 const insertMessage = `-- name: InsertMessage :one
-INSERT INTO messages (conversation_id, sender, user_id, text, tg_message_id, created_at)
-VALUES ($1, $2, $3, $4, $5, $6)
+INSERT INTO messages (conversation_id, sender, user_id, text, tg_message_id, created_at, sources, attachment)
+SELECT c.id, $1::text, $2::uuid, $3::text,
+       $4::bigint, $5::timestamptz,
+       $6::jsonb, $7::boolean
+FROM conversations c WHERE c.tenant_id = $8 AND c.id = $9
 ON CONFLICT (conversation_id, tg_message_id) WHERE tg_message_id IS NOT NULL DO NOTHING
-RETURNING id, conversation_id, sender, user_id, text, tg_message_id, sources, created_at
+RETURNING id, conversation_id, sender, user_id, text, tg_message_id, sources, created_at, attachment
 `
 
 type InsertMessageParams struct {
-	ConversationID uuid.UUID
 	Sender         string
 	UserID         uuid.NullUUID
-	Text           string
+	Body           string
 	TgMessageID    pgtype.Int8
-	CreatedAt      time.Time
+	SentAt         time.Time
+	Sources        []byte
+	Attachment     bool
+	TenantID       uuid.UUID
+	ConversationID uuid.UUID
 }
 
 // Повтор того же сообщения Telegram (messages_tg_message_idx) ничего не
 // вставляет и не возвращает строк.
 func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (Message, error) {
 	row := q.db.QueryRow(ctx, insertMessage,
-		arg.ConversationID,
 		arg.Sender,
 		arg.UserID,
-		arg.Text,
+		arg.Body,
 		arg.TgMessageID,
-		arg.CreatedAt,
+		arg.SentAt,
+		arg.Sources,
+		arg.Attachment,
+		arg.TenantID,
+		arg.ConversationID,
 	)
 	var i Message
 	err := row.Scan(
@@ -143,6 +191,212 @@ func (q *Queries) InsertMessage(ctx context.Context, arg InsertMessageParams) (M
 		&i.TgMessageID,
 		&i.Sources,
 		&i.CreatedAt,
+		&i.Attachment,
+	)
+	return i, err
+}
+
+const listConversations = `-- name: ListConversations :many
+SELECT c.id, c.tenant_id, c.bot_id, c.customer_id, c.status, c.assigned_user_id, c.last_message_at, c.created_at, c.closed_at, cu.tg_user_id AS chat_id, cu.username, cu.first_name, cu.last_name
+FROM conversations c JOIN customers cu ON cu.id = c.customer_id AND cu.tenant_id = c.tenant_id
+WHERE c.tenant_id = $1
+  AND ($2::text = '' OR c.status = $2)
+  AND ($3::uuid IS NULL OR c.bot_id = $3)
+  AND ($4::text = '' OR strpos(lower(concat_ws(' ', cu.first_name, cu.last_name,
+      cu.username, cu.tg_user_id::text)), lower($4)) > 0
+      OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
+                 AND strpos(lower(m.text), lower($4)) > 0))
+ORDER BY c.last_message_at DESC, c.id
+LIMIT $6 OFFSET $5
+`
+
+type ListConversationsParams struct {
+	TenantID   uuid.UUID
+	Status     string
+	BotID      uuid.NullUUID
+	Search     string
+	PageOffset int32
+	PageSize   int32
+}
+
+type ListConversationsRow struct {
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	BotID          uuid.UUID
+	CustomerID     uuid.UUID
+	Status         string
+	AssignedUserID uuid.NullUUID
+	LastMessageAt  time.Time
+	CreatedAt      time.Time
+	ClosedAt       *time.Time
+	ChatID         int64
+	Username       string
+	FirstName      string
+	LastName       string
+}
+
+func (q *Queries) ListConversations(ctx context.Context, arg ListConversationsParams) ([]ListConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listConversations,
+		arg.TenantID,
+		arg.Status,
+		arg.BotID,
+		arg.Search,
+		arg.PageOffset,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListConversationsRow{}
+	for rows.Next() {
+		var i ListConversationsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.TenantID,
+			&i.BotID,
+			&i.CustomerID,
+			&i.Status,
+			&i.AssignedUserID,
+			&i.LastMessageAt,
+			&i.CreatedAt,
+			&i.ClosedAt,
+			&i.ChatID,
+			&i.Username,
+			&i.FirstName,
+			&i.LastName,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listInactiveConversations = `-- name: ListInactiveConversations :many
+SELECT c.tenant_id, c.id FROM conversations c
+JOIN customers cu ON cu.id = c.customer_id
+WHERE c.status <> 'closed' AND c.last_message_at < $1 AND cu.tg_user_id > 0
+ORDER BY c.last_message_at LIMIT 100
+`
+
+type ListInactiveConversationsRow struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) ListInactiveConversations(ctx context.Context, lastMessageAt time.Time) ([]ListInactiveConversationsRow, error) {
+	rows, err := q.db.Query(ctx, listInactiveConversations, lastMessageAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListInactiveConversationsRow{}
+	for rows.Next() {
+		var i ListInactiveConversationsRow
+		if err := rows.Scan(&i.TenantID, &i.ID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMessages = `-- name: ListMessages :many
+SELECT m.id, m.conversation_id, m.sender, m.user_id, m.text, m.tg_message_id, m.sources, m.created_at, m.attachment FROM messages m
+JOIN conversations c ON c.id = m.conversation_id
+WHERE c.tenant_id = $1 AND m.conversation_id = $2
+  AND ($3::bigint = 0 OR m.id < $3)
+ORDER BY m.id DESC LIMIT $4
+`
+
+type ListMessagesParams struct {
+	TenantID       uuid.UUID
+	ConversationID uuid.UUID
+	BeforeID       int64
+	PageSize       int32
+}
+
+func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]Message, error) {
+	rows, err := q.db.Query(ctx, listMessages,
+		arg.TenantID,
+		arg.ConversationID,
+		arg.BeforeID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Message{}
+	for rows.Next() {
+		var i Message
+		if err := rows.Scan(
+			&i.ID,
+			&i.ConversationID,
+			&i.Sender,
+			&i.UserID,
+			&i.Text,
+			&i.TgMessageID,
+			&i.Sources,
+			&i.CreatedAt,
+			&i.Attachment,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const lockConversation = `-- name: LockConversation :one
+SELECT c.id, c.tenant_id, c.bot_id, c.customer_id, c.status, c.assigned_user_id, c.last_message_at, c.created_at, c.closed_at, cu.tg_user_id AS chat_id
+FROM conversations c JOIN customers cu ON cu.id = c.customer_id
+WHERE c.tenant_id = $1 AND c.id = $2
+FOR UPDATE OF c
+`
+
+type LockConversationParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+type LockConversationRow struct {
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	BotID          uuid.UUID
+	CustomerID     uuid.UUID
+	Status         string
+	AssignedUserID uuid.NullUUID
+	LastMessageAt  time.Time
+	CreatedAt      time.Time
+	ClosedAt       *time.Time
+	ChatID         int64
+}
+
+func (q *Queries) LockConversation(ctx context.Context, arg LockConversationParams) (LockConversationRow, error) {
+	row := q.db.QueryRow(ctx, lockConversation, arg.TenantID, arg.ID)
+	var i LockConversationRow
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.BotID,
+		&i.CustomerID,
+		&i.Status,
+		&i.AssignedUserID,
+		&i.LastMessageAt,
+		&i.CreatedAt,
+		&i.ClosedAt,
+		&i.ChatID,
 	)
 	return i, err
 }
@@ -192,6 +446,81 @@ func (q *Queries) LockOpenConversation(ctx context.Context, arg LockOpenConversa
 		&i.ChatID,
 	)
 	return i, err
+}
+
+const receiveTelegramMessage = `-- name: ReceiveTelegramMessage :execrows
+INSERT INTO received_telegram_messages (bot_id, chat_id, message_id)
+SELECT id, $1::bigint, $2::bigint
+FROM bots WHERE tenant_id = $3 AND id = $4 AND is_active
+ON CONFLICT DO NOTHING
+`
+
+type ReceiveTelegramMessageParams struct {
+	ChatID    int64
+	MessageID int64
+	TenantID  uuid.UUID
+	BotID     uuid.UUID
+}
+
+func (q *Queries) ReceiveTelegramMessage(ctx context.Context, arg ReceiveTelegramMessageParams) (int64, error) {
+	result, err := q.db.Exec(ctx, receiveTelegramMessage,
+		arg.ChatID,
+		arg.MessageID,
+		arg.TenantID,
+		arg.BotID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setConversationStatus = `-- name: SetConversationStatus :execrows
+UPDATE conversations
+SET status = $1, assigned_user_id = NULL,
+    closed_at = CASE WHEN $1 = 'closed' THEN $2::timestamptz ELSE NULL END
+WHERE tenant_id = $3 AND id = $4 AND status = $5
+`
+
+type SetConversationStatusParams struct {
+	NextStatus string
+	ChangedAt  time.Time
+	TenantID   uuid.UUID
+	ID         uuid.UUID
+	OldStatus  string
+}
+
+func (q *Queries) SetConversationStatus(ctx context.Context, arg SetConversationStatusParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setConversationStatus,
+		arg.NextStatus,
+		arg.ChangedAt,
+		arg.TenantID,
+		arg.ID,
+		arg.OldStatus,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const takeConversation = `-- name: TakeConversation :execrows
+UPDATE conversations SET status = 'operator', assigned_user_id = $1
+WHERE tenant_id = $2 AND id = $3 AND status IN ('bot', 'waiting_operator')
+`
+
+type TakeConversationParams struct {
+	OperatorID uuid.NullUUID
+	TenantID   uuid.UUID
+	ID         uuid.UUID
+}
+
+func (q *Queries) TakeConversation(ctx context.Context, arg TakeConversationParams) (int64, error) {
+	result, err := q.db.Exec(ctx, takeConversation, arg.OperatorID, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const touchConversation = `-- name: TouchConversation :exec

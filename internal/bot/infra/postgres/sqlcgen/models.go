@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
-	"github.com/pgvector/pgvector-go"
+	pgvector "github.com/pgvector/pgvector-go"
 )
 
 type Bot struct {
@@ -34,6 +34,7 @@ type Chunk struct {
 	Content    string
 	Embedding  pgvector.Vector
 	Tsv        interface{}
+	Section    string
 }
 
 type Conversation struct {
@@ -59,14 +60,22 @@ type Customer struct {
 }
 
 type Document struct {
-	ID         uuid.UUID
-	TenantID   uuid.UUID
-	Title      string
-	SourceType string
-	Status     string
-	Error      pgtype.Text
-	CreatedAt  time.Time
-	UpdatedAt  time.Time
+	ID                uuid.UUID
+	TenantID          uuid.UUID
+	Title             string
+	SourceType        string
+	Status            string
+	Error             pgtype.Text
+	CreatedAt         time.Time
+	UpdatedAt         time.Time
+	Filename          string
+	Original          []byte
+	EmbedModel        string
+	Published         bool
+	TelegramBotID     uuid.NullUUID
+	TelegramUserID    pgtype.Int8
+	TelegramMessageID pgtype.Int8
+	IndexRetryable    bool
 }
 
 type EmailCode struct {
@@ -88,6 +97,13 @@ type Message struct {
 	TgMessageID    pgtype.Int8
 	Sources        []byte
 	CreatedAt      time.Time
+	Attachment     bool
+}
+
+type ReceivedTelegramMessage struct {
+	BotID     uuid.UUID
+	ChatID    int64
+	MessageID int64
 }
 
 type Tenant struct {

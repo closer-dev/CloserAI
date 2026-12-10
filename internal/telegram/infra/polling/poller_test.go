@@ -1,6 +1,7 @@
 package polling
 
 import (
+	"closerai/internal/kernel/channel"
 	"context"
 	"errors"
 	"io"
@@ -125,8 +126,10 @@ func newManager(t *testing.T, b bots, in *inbox, api *fakeAPI) *Manager {
 
 type noSend struct{}
 
-func (noSend) SendMessage(context.Context, string, int64, string) (int64, error) { return 0, nil }
-func (noSend) SendTyping(context.Context, string, int64) error                   { return nil }
+func (noSend) SendMessage(context.Context, string, int64, string, ...channel.Presentation) (int64, error) {
+	return 0, nil
+}
+func (noSend) SendTyping(context.Context, string, int64) error { return nil }
 
 func TestPollDeliversAndAdvancesOffset(t *testing.T) {
 	bot := domain.Credentials{BotID: uuid.New(), TenantID: uuid.New(), Token: "t", IsActive: true}

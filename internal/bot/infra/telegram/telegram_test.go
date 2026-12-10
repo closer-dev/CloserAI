@@ -102,7 +102,7 @@ func TestWebhookRegistrar(t *testing.T) {
 	require.NoError(t, w.Register(context.Background(), b, goodToken))
 	require.Equal(t, "https://closer.example/tg/webhook/6f9c2b1e-0000-4000-8000-000000000001", fake.webhook["url"])
 	require.Equal(t, "s3cr3t", fake.webhook["secret_token"])
-	require.Equal(t, []any{"message"}, fake.webhook["allowed_updates"])
+	require.Equal(t, []any{"message", "inline_query", "guest_message"}, fake.webhook["allowed_updates"])
 
 	w.Unregister(context.Background(), goodToken)
 	require.True(t, fake.deleted)

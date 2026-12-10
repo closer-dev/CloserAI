@@ -36,8 +36,8 @@ dev-api: ## Запустить Go-сервер локально (:8080)
 dev-api-watch: ## Go-сервер с горячей перезагрузкой (air)
 	go run github.com/air-verse/air@latest
 
-dev-web: ## Запустить Vite dev server (:5173, проксирует /api на :8080)
-	cd web && npm run dev
+dev-web: ## Запустить Next.js (:5173, проксирует /api на :8080)
+	cd web && npm run dev -- --port 5173
 
 web-build: ## Собрать фронтенд в web/dist
 	cd web && npm ci && npm run build

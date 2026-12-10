@@ -15,6 +15,9 @@ import (
 	botdomain "closerai/internal/bot/domain"
 	convapp "closerai/internal/conversation/app"
 	convdomain "closerai/internal/conversation/domain"
+	"closerai/internal/kernel"
+	"closerai/internal/kernel/channel"
+	"closerai/internal/rag"
 	tgapp "closerai/internal/telegram/app"
 	tgdomain "closerai/internal/telegram/domain"
 )
@@ -50,7 +53,7 @@ func (d botDirectory) Active(ctx context.Context) ([]tgdomain.Credentials, error
 
 func tgCredentials(c botdomain.Credentials) tgdomain.Credentials {
 	return tgdomain.Credentials{
-		BotID: c.BotID, TenantID: c.TenantID, Token: c.Token,
+		BotID: c.BotID, TenantID: c.TenantID, Token: c.Token, TgBotID: c.TgBotID, Username: c.Username,
 		WebhookSecret: c.WebhookSecret, IsActive: c.IsActive,
 	}
 }
@@ -60,15 +63,26 @@ func tgCredentials(c botdomain.Credentials) tgdomain.Credentials {
 // inbox ссылается на сервис диалогов через указатель: telegram и
 // conversation зависят друг от друга, поэтому одного из них ещё нет,
 // когда собирается другой.
-type inbox struct{ conv **convapp.Service }
+type inbox struct {
+	conv     **convapp.Service
+	features *telegramFeatures
+}
 
 var _ tgapp.Inbox = inbox{}
 
 func (i inbox) Deliver(ctx context.Context, m tgdomain.Inbound) error {
+	if m.Group {
+		return i.features.group(ctx, m)
+	}
+	if action, argument := m.Message.PrivateAction(); action != "" {
+		return i.features.personal(ctx, m, action, argument)
+	}
 	in := convapp.Incoming{
 		TenantID:    m.TenantID,
 		BotID:       m.BotID,
 		Text:        m.Message.Text,
+		Attachment:  m.Message.Attachment,
+		ChatID:      m.Message.ChatID,
 		TgMessageID: m.Message.ID,
 		SentAt:      m.Message.Date,
 	}
@@ -84,14 +98,14 @@ func (i inbox) Deliver(ctx context.Context, m tgdomain.Inbound) error {
 
 type sender struct{ tg *tgapp.Service }
 
-var _ convapp.Sender = sender{}
+var _ channel.Sender = sender{}
 
 func (s sender) Typing(ctx context.Context, botID uuid.UUID, chatID int64) {
 	s.tg.Typing(ctx, botID, chatID)
 }
 
-func (s sender) Send(ctx context.Context, botID uuid.UUID, chatID int64, text string) (int64, error) {
-	id, err := s.tg.Send(ctx, botID, chatID, text)
+func (s sender) Send(ctx context.Context, botID uuid.UUID, chatID int64, text string, presentation channel.Presentation) (int64, error) {
+	id, err := s.tg.Send(ctx, botID, chatID, text, presentation)
 	if errors.Is(err, tgdomain.ErrChatUnavailable) || errors.Is(err, tgdomain.ErrBotUnavailable) {
 		return 0, fmt.Errorf("%w: %w", convdomain.ErrChatUnavailable, err)
 	}
@@ -114,11 +128,26 @@ func (p botProfile) Greeting(ctx context.Context, tenantID, botID uuid.UUID) (st
 
 // ---------- conversation → rag: ответ бота ----------
 
-// echoAnswers — временный AnswerProvider до этапа 4 (RAG): повторяет вопрос.
-type echoAnswers struct{}
+type ragAnswers struct {
+	service rag.Service
+	bots    *botapp.Service
+}
 
-var _ convapp.AnswerProvider = echoAnswers{}
-
-func (echoAnswers) Answer(_ context.Context, r convapp.AnswerRequest) (string, error) {
-	return "Вы написали: " + r.Question, nil
+func (a ragAnswers) Answer(ctx context.Context, req convapp.AnswerRequest) (convapp.Answer, error) {
+	b, err := a.bots.Get(ctx, req.TenantID, req.BotID)
+	if err != nil {
+		return convapp.Answer{}, err
+	}
+	history := make([]rag.Turn, 0, len(req.History))
+	for _, message := range req.History {
+		if message.Sender == kernel.SenderSystem || message.Command() != "" {
+			continue
+		}
+		history = append(history, rag.Turn{Role: string(message.Sender), Text: message.Text})
+	}
+	result, err := a.service.Answer(ctx, rag.Request{
+		TenantID: req.TenantID, SystemPrompt: b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold),
+		Question: req.Question, History: history,
+	})
+	return convapp.Answer{Text: result.Text, Sources: result.Sources, Handoff: result.Handoff, Reason: result.Reason}, err
 }

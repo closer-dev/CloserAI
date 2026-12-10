@@ -1,0 +1,392 @@
+{
+  "date": "2026-12-05",
+  "application_commit": "9f510ab0341c4cb31bc155024da1002a87e0cb6b",
+  "production": {
+    "first_pass": {
+      "health": "ok",
+      "seconds": 5.498,
+      "stream": 404,
+      "contentType": "application/json; charset=utf-8",
+      "verdictPresent": false
+    },
+    "closing_check": {
+      "public_http": "connect_timeout",
+      "ssh_gateway": "connect_timeout",
+      "vantage": "same client machine"
+    }
+  },
+  "ui": {
+    "viewports_and_pages": [
+      {
+        "route": "/login/",
+        "width": 320,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": false,
+        "scrolltable": []
+      },
+      {
+        "route": "/login/",
+        "width": 390,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": false,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/login/",
+        "width": 820,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": false,
+        "scrolltable": []
+      },
+      {
+        "route": "/login/",
+        "width": 1440,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": false,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/",
+        "width": 320,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": []
+      },
+      {
+        "route": "/",
+        "width": 390,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/",
+        "width": 820,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": []
+      },
+      {
+        "route": "/",
+        "width": 1440,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/chat",
+        "width": 320,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": []
+      },
+      {
+        "route": "/chat",
+        "width": 390,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/chat",
+        "width": 820,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": []
+      },
+      {
+        "route": "/chat",
+        "width": 1440,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/knowledge/",
+        "width": 320,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": []
+      },
+      {
+        "route": "/knowledge/",
+        "width": 390,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/knowledge/",
+        "width": 820,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": []
+      },
+      {
+        "route": "/knowledge/",
+        "width": 1440,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/settings/",
+        "width": 320,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": []
+      },
+      {
+        "route": "/settings/",
+        "width": 390,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/settings/",
+        "width": 820,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": []
+      },
+      {
+        "route": "/settings/",
+        "width": 1440,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [],
+        "a11y": []
+      },
+      {
+        "route": "/team/",
+        "width": 320,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [
+          [
+            384,
+            294
+          ]
+        ]
+      },
+      {
+        "route": "/team/",
+        "width": 390,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [
+          [
+            384,
+            364
+          ]
+        ],
+        "a11y": [
+          {
+            "id": "scrollable-region-focusable",
+            "impact": "serious",
+            "n": 1,
+            "examples": [
+              {
+                "html": "<div class=\"panel overflow-x-auto\">",
+                "why": "Fix any of the following:\n  Element should have focusable content\n  Element should be focusable"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "route": "/team/",
+        "width": 820,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [
+          [
+            580,
+            580
+          ]
+        ]
+      },
+      {
+        "route": "/team/",
+        "width": 1440,
+        "overflow": 0,
+        "h1": 1,
+        "hasNav": true,
+        "scrolltable": [
+          [
+            1118,
+            1118
+          ]
+        ],
+        "a11y": []
+      }
+    ],
+    "javascript_errors": [],
+    "local_recheck": {
+      "table": {
+        "width": 364,
+        "contents": 399,
+        "tabIndex": -1,
+        "overflow": "auto",
+        "reachedByTab": true
+      },
+      "registration": [],
+      "verify": [],
+      "error_team": true,
+      "error_settings": true,
+      "error_knowledge": true,
+      "error_": true
+    },
+    "long_conversation": [
+      {
+        "width": 390,
+        "opened": {
+          "offset": 0,
+          "full": 3535,
+          "height": 481,
+          "visibleLast": false
+        }
+      },
+      {
+        "width": 1440,
+        "opened": {
+          "offset": 0,
+          "full": 2810,
+          "height": 558,
+          "visibleLast": false
+        }
+      },
+      {
+        "width": 1440,
+        "afterNewAtBottom": {
+          "offset": 2252,
+          "full": 2883,
+          "height": 558,
+          "visibleLast": false
+        }
+      }
+    ]
+  },
+  "isolated_flows": {
+    "concurrent_take_http": [
+      204,
+      409
+    ],
+    "queue": {
+      "rows": 27,
+      "display": "25+"
+    },
+    "resend": {
+      "first_code_after_resend": "rejected",
+      "replacement_code": "accepted"
+    },
+    "upload_ready": [
+      "txt",
+      "md",
+      "pdf"
+    ],
+    "corrupt_pdf": "failed",
+    "smtp": "local sink",
+    "telegram": "local stub"
+  },
+  "go": {
+    "top_level_passed": 97,
+    "top_level_skipped": [
+      "TestLiveOllama"
+    ]
+  },
+  "qwen": {
+    "production_questions": 50,
+    "fully_correct": 48,
+    "cloud_calls": 37,
+    "input_tokens": 12483,
+    "output_tokens": 4968,
+    "total_tokens": 17451,
+    "actual_package_usd": "3.99",
+    "package_tokens": 10000000,
+    "estimated_usd_per_cloud_call": "0.000188188",
+    "estimated_usd_per_inbound_question": "0.000139259",
+    "provider_billing_reconciled": false,
+    "fresh_direct_examples": [
+      {
+        "id": "C01",
+        "model": "tk/qwen3.8-flash",
+        "seconds": 11.35,
+        "answer": "Для заказа, оплаченного 31 октября, применяется архивный тариф, даже если отгрузка была 3 ноября [1][2].\n\nСтандартная доставка стоит **390 ₽**, но **бесплатно**, если стоимость товаров от **6 000 ₽ после скидок** [1].\n\nЕсли 6500 ₽ — это стоимость товаров после скидок, доставка **0 ₽**. Если нет — **390 ₽**.",
+        "finish_reason": "stop",
+        "tokens": 1497
+      },
+      {
+        "id": "C06",
+        "model": "tk/qwen3.8-flash",
+        "seconds": 4.04,
+        "answer": "48 часов с уведомления о готовности заказа с живым растением истекают в **воскресенье в 10:00** [3].",
+        "finish_reason": "stop",
+        "tokens": 714
+      },
+      {
+        "id": "C12",
+        "model": "tk/qwen3.8-flash",
+        "seconds": 15.34,
+        "answer": "Если заказ был оплачен с 1 ноября 2026 года включительно, стандартная доставка — 450 ₽: бесплатно при стоимости от 7 000 ₽ после всех скидок, а у вас 6 900 ₽ [2]. Если оплата была до 1 ноября 2026 года, действовал тариф 390 ₽, бесплатно от 6 000 ₽ после скидок [1].\n\nВернуть именную вещь с гравировкой без дефекта нельзя [4].",
+        "finish_reason": "stop",
+        "tokens": 1859
+      }
+    ],
+    "fresh_isolated_panel_examples": [
+      {
+        "question": "Доставка занимает сколько рабочих дней после оплаты?",
+        "answer": "Доставка занимает три рабочих дня после оплаты [1].",
+        "sources": 2,
+        "handoff": false,
+        "usage": {
+          "prompt_tokens": 197,
+          "completion_tokens": 76,
+          "total_tokens": 273
+        },
+        "seconds": 5.37
+      },
+      {
+        "question": "Позовите, пожалуйста, оператора.",
+        "answer": "Подключаю специалиста. Он продолжит общение здесь и увидит нашу переписку.",
+        "sources": 0,
+        "handoff": true,
+        "usage": null,
+        "seconds": 0.0
+      }
+    ]
+  }
+}

@@ -20,9 +20,11 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/go-telegram/bot/models"
 
+	"closerai/internal/kernel/channel"
 	"closerai/internal/telegram/app"
 	"closerai/internal/telegram/domain"
 )
@@ -74,14 +76,18 @@ func (c *Client) call(ctx context.Context, token, method string, params, result 
 	if err != nil {
 		return fmt.Errorf("telegram: %s: encode: %w", method, err)
 	}
+	return c.callBody(ctx, token, method, "application/json", bytes.NewReader(body), result, timeout)
+}
+
+func (c *Client) callBody(ctx context.Context, token, method, contentType string, body io.Reader, result any, timeout time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverURL+"/bot"+token+"/"+method, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.serverURL+"/bot"+token+"/"+method, body)
 	if err != nil {
 		return fmt.Errorf("telegram: %s: %v", method, clean(err, token))
 	}
-	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Content-Type", contentType)
 
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -102,7 +108,7 @@ func (c *Client) call(ctx context.Context, token, method string, params, result 
 		if code == 0 {
 			code = resp.StatusCode
 		}
-		return &APIError{Code: code, Description: r.Description, RetryAfter: r.Parameters.RetryAfter}
+		return &APIError{Code: code, Description: strings.ReplaceAll(r.Description, token, "[REDACTED]"), RetryAfter: r.Parameters.RetryAfter}
 	}
 	if result != nil {
 		if err := json.Unmarshal(r.Result, result); err != nil {
@@ -114,15 +120,71 @@ func (c *Client) call(ctx context.Context, token, method string, params, result 
 
 // ---------- отправка ----------
 
-func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, text string) (int64, error) {
+func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, text string, presentation ...channel.Presentation) (int64, error) {
 	var msg struct {
 		ID int64 `json:"message_id"`
 	}
-	err := c.call(ctx, token, "sendMessage", map[string]any{
+	params := map[string]any{
 		"chat_id":              chatID,
 		"text":                 text,
 		"link_preview_options": map[string]any{"is_disabled": true},
-	}, &msg, requestTimeout)
+	}
+	if len(presentation) != 0 {
+		opts := presentation[0]
+		if len(opts.Keyboard) != 0 {
+			rows := make([][]any, 0, len(opts.Keyboard))
+			for _, row := range opts.Keyboard {
+				buttons := make([]any, 0, len(row))
+				for _, label := range row {
+					if style := opts.Styles[label]; style != "" {
+						buttons = append(buttons, map[string]string{"text": label, "style": string(style)})
+					} else {
+						buttons = append(buttons, label)
+					}
+				}
+				rows = append(rows, buttons)
+			}
+			params["reply_markup"] = map[string]any{
+				"keyboard": rows, "resize_keyboard": true,
+				"input_field_placeholder": "Напишите вопрос…",
+			}
+		}
+		if len(opts.Actions) != 0 {
+			rows := make([][]map[string]string, 0, len(opts.Actions))
+			for _, row := range opts.Actions {
+				buttons := make([]map[string]string, 0, len(row))
+				for _, action := range row {
+					button := map[string]string{"text": action.Label}
+					if action.Style != "" {
+						button["style"] = string(action.Style)
+					}
+					if action.InlineQuery != nil {
+						button["switch_inline_query"] = *action.InlineQuery
+					} else {
+						button["url"] = action.URL
+					}
+					buttons = append(buttons, button)
+				}
+				rows = append(rows, buttons)
+			}
+			params["reply_markup"] = map[string]any{"inline_keyboard": rows}
+		}
+		if opts.ReplyTo > 0 {
+			params["reply_parameters"] = map[string]any{"message_id": opts.ReplyTo, "allow_sending_without_reply": true}
+		}
+		if opts.ThreadID > 0 {
+			params["message_thread_id"] = opts.ThreadID
+		}
+		if formatted, ok := formatHTML(text, opts.Sections); ok {
+			params["text"] = formatted
+			params["parse_mode"] = "HTML"
+		} else if heading, _, hasBody := strings.Cut(text, "\n"); opts.BoldHeading && hasBody && heading != "" {
+			params["entities"] = []map[string]any{{
+				"type": "bold", "offset": 0, "length": len(utf16.Encode([]rune(heading))),
+			}}
+		}
+	}
+	err := c.call(ctx, token, "sendMessage", params, &msg, requestTimeout)
 	if err != nil {
 		return 0, classify(err)
 	}
@@ -147,7 +209,11 @@ func classify(err error) error {
 		return fmt.Errorf("%w: %v", domain.ErrChatUnavailable, ae)
 	case ae.Code == http.StatusUnauthorized, ae.Code == http.StatusNotFound: // токен отозван
 		return fmt.Errorf("%w: %v", domain.ErrBotUnavailable, ae)
-	case ae.Code == http.StatusTooManyRequests, ae.Code >= 500:
+	case ae.Code == http.StatusTooManyRequests:
+		return fmt.Errorf("%w: %w", domain.ErrTelegramUnavailable, &channel.RateLimit{
+			After: time.Duration(max(ae.RetryAfter, 1)) * time.Second,
+		})
+	case ae.Code >= 500:
 		return fmt.Errorf("%w: %v", domain.ErrTelegramUnavailable, ae)
 	}
 	return ae
@@ -162,7 +228,7 @@ func (c *Client) GetUpdates(ctx context.Context, token string, offset int64, wai
 	err := c.call(ctx, token, "getUpdates", map[string]any{
 		"offset":          offset,
 		"timeout":         int(wait.Seconds()),
-		"allowed_updates": []string{"message"},
+		"allowed_updates": []string{"message", "inline_query", "guest_message"},
 	}, &raw, wait+requestTimeout)
 	if err != nil {
 		return nil, err
@@ -191,6 +257,12 @@ func (c *Client) DeleteWebhook(ctx context.Context, token string) error {
 // ToDomain переводит апдейт Bot API в доменный.
 func ToDomain(u *models.Update) domain.Update {
 	out := domain.Update{ID: u.ID}
+	if q := u.InlineQuery; q != nil && !q.From.IsBot {
+		out.Inline = &domain.InlineQuery{ID: q.ID, Text: q.Query}
+	}
+	if m := u.GuestMessage; m != nil && m.From != nil && !m.From.IsBot {
+		out.Guest = &domain.InlineQuery{ID: m.GuestQueryID, Text: m.Text}
+	}
 	m := u.Message
 	if m == nil {
 		return out
@@ -205,6 +277,19 @@ func ToDomain(u *models.Update) domain.Update {
 		ChatType: domain.ChatType(m.Chat.Type),
 		Text:     text,
 		Date:     time.Unix(int64(m.Date), 0),
+		Attachment: m.Text == "" && (m.Photo != nil || m.Sticker != nil || m.Voice != nil || m.Audio != nil ||
+			m.Video != nil || m.VideoNote != nil || m.Document != nil || m.Animation != nil ||
+			m.Contact != nil || m.Location != nil),
+	}
+	if m.IsTopicMessage {
+		dm.ThreadID = int64(m.MessageThreadID)
+	}
+	if doc := m.Document; doc != nil {
+		dm.Document = &domain.File{ID: doc.FileID, Name: doc.FileName, Size: doc.FileSize}
+	}
+	if reply := m.ReplyToMessage; reply != nil && reply.From != nil && reply.From.IsBot {
+		dm.ReplyToBotID = reply.From.ID
+		dm.ReplyText = reply.Text
 	}
 	if m.From != nil {
 		dm.From = &domain.User{
@@ -222,4 +307,31 @@ func clean(err error, token string) error {
 		return nil
 	}
 	return errors.New(strings.ReplaceAll(err.Error(), token, "<token>"))
+}
+
+// SetupSupportProfile configures the command menu and profile for a local test bot.
+func (c *Client) SetupSupportProfile(ctx context.Context, token string) error {
+	methods := []struct {
+		name   string
+		params map[string]any
+	}{
+		{"setMyName", map[string]any{"name": SupportName}},
+		{"setMySettings", map[string]any{
+			"supports_inline_queries": true, "inline_query_placeholder": "Напишите вопрос по базе знаний…",
+			"can_join_groups": true, "supports_guest_queries": true,
+		}},
+		{"setMyCommands", map[string]any{"commands": SupportCommands}},
+		{"setMyCommands", map[string]any{
+			"scope":    map[string]string{"type": "all_group_chats"},
+			"commands": []map[string]string{{"command": "ask", "description": "Задать вопрос по базе знаний"}},
+		}},
+		{"setMyShortDescription", map[string]any{"short_description": SupportShortDescription}},
+		{"setMyDescription", map[string]any{"description": SupportDescription}},
+	}
+	for _, method := range methods {
+		if err := c.call(ctx, token, method.name, method.params, nil, requestTimeout); err != nil {
+			return classify(err)
+		}
+	}
+	return nil
 }

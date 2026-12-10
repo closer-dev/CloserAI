@@ -152,6 +152,8 @@ func (r *Repository) credentials(row sqlcgen.GetBotCredentialsRow) (domain.Crede
 	}
 	return domain.Credentials{
 		BotID:         row.ID,
+		TgBotID:       row.TgBotID,
+		Username:      row.Username,
 		TenantID:      row.TenantID,
 		Token:         string(token),
 		WebhookSecret: row.WebhookSecret,

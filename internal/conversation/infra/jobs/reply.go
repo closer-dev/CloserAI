@@ -12,6 +12,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"closerai/internal/conversation/app"
+	"closerai/internal/kernel/channel"
 	"closerai/internal/platform/jobs"
 )
 
@@ -45,6 +46,10 @@ func (w *ReplyWorker) Work(ctx context.Context, job *river.Job[ReplyArgs]) error
 	})
 	if errors.Is(err, app.ErrPermanent) {
 		return river.JobCancel(err)
+	}
+	var rate *channel.RateLimit
+	if errors.As(err, &rate) {
+		return river.JobSnooze(rate.After)
 	}
 	return err
 }

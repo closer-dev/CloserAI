@@ -1,0 +1,60 @@
+// Package channel defines outbound communication independent of the Telegram API.
+package channel
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Sender interface {
+	Typing(ctx context.Context, botID uuid.UUID, chatID int64)
+	Send(ctx context.Context, botID uuid.UUID, chatID int64, text string, presentation Presentation) (int64, error)
+}
+
+const (
+	FilesButton     = "📂 Мои файлы"
+	ShareButton     = "↗️ Использовать в чате"
+	TestFilesButton = "🧪 Файлы для теста"
+)
+
+type ButtonStyle string
+
+const (
+	Primary ButtonStyle = "primary"
+	Success ButtonStyle = "success"
+	Danger  ButtonStyle = "danger"
+)
+
+type Action struct {
+	Label       string
+	Style       ButtonStyle
+	URL         string
+	InlineQuery *string
+}
+
+type TextStyle uint8
+
+const (
+	TextPlain TextStyle = iota
+	TextHeading
+	TextQuote
+	TextCode
+)
+
+// Presentation contains optional controls supported by the channel.
+type Presentation struct {
+	Keyboard    [][]string
+	Styles      map[string]ButtonStyle
+	BoldHeading bool
+	Sections    []TextStyle
+	ReplyTo     int64
+	ThreadID    int64
+	Actions     [][]Action
+}
+
+// RateLimit is a temporary send failure with the delay supplied by the channel.
+type RateLimit struct{ After time.Duration }
+
+func (e *RateLimit) Error() string { return "channel rate limited for " + e.After.String() }

@@ -1,4 +1,4 @@
-import type { InputHTMLAttributes, Ref } from "react";
+import { useId, type InputHTMLAttributes, type Ref } from "react";
 
 interface Props extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
@@ -6,17 +6,15 @@ interface Props extends InputHTMLAttributes<HTMLInputElement> {
   ref?: Ref<HTMLInputElement>;
 }
 
-export default function Field({ label, error, ...input }: Props) {
+export default function Field({ label, error, className = "", id, ...input }: Props) {
+  const generated = useId();
+  const fieldId = id ?? generated;
+  const description = [input["aria-describedby"], error && fieldId + "-error"].filter(Boolean).join(" ");
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      <span className="font-medium text-gray-700">{label}</span>
-      <input
-        {...input}
-        className={`rounded border px-3 py-2 outline-none focus:ring-2 focus:ring-gray-900/20 ${
-          error ? "border-red-500" : "border-gray-300"
-        }`}
-      />
-      {error && <span className="text-xs text-red-600">{error}</span>}
-    </label>
+    <div className="form-field">
+      <label htmlFor={fieldId}>{label}</label>
+      <input {...input} id={fieldId} aria-invalid={!!error} aria-describedby={description || undefined} className={`control ${className}`} />
+      {error && <span id={fieldId + "-error"} className="error text-xs">{error}</span>}
+    </div>
   );
 }
