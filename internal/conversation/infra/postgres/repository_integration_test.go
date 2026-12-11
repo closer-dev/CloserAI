@@ -142,3 +142,52 @@ func TestOpenConversationConcurrent(t *testing.T) {
 		require.Equal(t, ids[0], id)
 	}
 }
+
+func TestReturnScopeAndInactivity(t *testing.T) {
+	pool, repo := setup(t)
+	ctx := context.Background()
+	tenant, bot := newBot(t, pool)
+	otherTenant, otherBot := newBot(t, pool)
+	customer, err := repo.UpsertCustomer(ctx, domain.Customer{TenantID: tenant, TgUserID: 901})
+	require.NoError(t, err)
+	conv, err := repo.OpenConversation(ctx, tenant, bot, customer.ID)
+	require.NoError(t, err)
+	// An idle bot conversation is eligible until a person needs to act.
+	key := domain.Key{TenantID: tenant, ID: conv.ID}
+	before := time.Now().Add(time.Hour)
+	inactive, err := repo.ListInactive(ctx, before)
+	require.NoError(t, err)
+	require.Contains(t, inactive, key)
+	_, err = repo.SetStatus(ctx, conv, kernel.StatusWaitingOperator, time.Now())
+	require.NoError(t, err)
+	inactive, err = repo.ListInactive(ctx, before)
+	require.NoError(t, err)
+	require.NotContains(t, inactive, key)
+	require.NoError(t, repo.SaveReturn(ctx, conv, domain.ReturnRequest{Step: domain.ReturnOrder}))
+	form, err := repo.CurrentReturn(ctx, conv)
+	require.NoError(t, err)
+	form.Step, form.OrderNumber, form.Reason = domain.ReturnSubmitted, "A-47", "Не тот размер"
+	require.NoError(t, repo.SaveReturn(ctx, conv, form))
+	// Even a taken request must wait for an explicit operator decision.
+	_, err = pool.Exec(ctx, "UPDATE conversations SET status='operator' WHERE id=$1", conv.ID)
+	require.NoError(t, err)
+	inactive, err = repo.ListInactive(ctx, before)
+	require.NoError(t, err)
+	require.NotContains(t, inactive, key)
+	for _, scope := range []domain.Conversation{
+		{TenantID: otherTenant, BotID: bot, CustomerID: customer.ID},
+		{TenantID: tenant, BotID: otherBot, CustomerID: customer.ID},
+		{TenantID: tenant, BotID: bot, CustomerID: uuid.New()},
+	} {
+		got, err := repo.LastSubmittedReturn(ctx, scope)
+		require.NoError(t, err)
+		require.Zero(t, got.Number)
+	}
+	foreign := conv
+	foreign.TenantID = otherTenant
+	got, err := repo.CurrentReturn(ctx, foreign)
+	require.NoError(t, err)
+	require.Zero(t, got.Number)
+	require.ErrorIs(t, repo.SaveReturn(ctx, foreign, form), domain.ErrConflict)
+	require.ErrorIs(t, repo.SaveReturn(ctx, conv, form), domain.ErrConflict, "submitted form is immutable")
+}

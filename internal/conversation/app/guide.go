@@ -39,7 +39,7 @@ func welcomeGuide() commandReply {
 		section{channel.TextHeading, "👋 CloserAI · Поддержка"},
 		section{channel.TextPlain, "Напишите вопрос или выберите пример в меню. Если у вас есть свой документ, прикрепите его в этом чате."},
 		section{channel.TextQuote, "«Какой срок доставки?»\n«Как оформить возврат?»"},
-		section{channel.TextPlain, "📚 Вопросы — готовые примеры\n📂 Мои файлы — загрузка и вопросы по документам\n👤 Специалист — помощь человека"},
+		section{channel.TextPlain, "📝 /return — оформить заявку на возврат\n📚 Вопросы — готовые примеры\n📂 Мои файлы — загрузка и вопросы по документам\n👤 Специалист — помощь человека"},
 	)
 }
 
@@ -52,7 +52,7 @@ func helpGuide() commandReply {
 		section{channel.TextHeading, "📎 По своему документу"},
 		section{channel.TextPlain, "Пришлите файл и дождитесь, пока он будет готов в /files. Затем задайте вопрос по файлу командой /doc."},
 		section{channel.TextCode, "/doc Какие сроки указаны в документе?"},
-		section{channel.TextPlain, "🧪 /testfiles — документы и HTML-памятка\n↗️ /share — использовать бота в других чатах\n👤 /operator — позвать специалиста"},
+		section{channel.TextPlain, "📝 /return — оформить возврат, /status — проверить заявку\n🧪 /testfiles — документы и HTML-памятка\n↗️ /share — использовать бота в других чатах\n👤 /operator — позвать специалиста"},
 	)
 }
 

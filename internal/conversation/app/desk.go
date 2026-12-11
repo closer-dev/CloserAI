@@ -62,6 +62,16 @@ func (s *Service) Release(ctx context.Context, actor kernel.Identity, id uuid.UU
 		if !mayManage(conv, actor) {
 			return domain.ErrForbidden
 		}
+		form, err := s.repo.CurrentReturn(ctx, conv)
+		if err != nil {
+			return err
+		}
+		if form.Step == domain.ReturnSubmitted {
+			if conv.Status == kernel.StatusWaitingOperator {
+				return nil
+			}
+			return s.changeStatus(ctx, conv, kernel.StatusWaitingOperator, uuid.NullUUID{}, "Заявка возвращена в очередь специалистов.")
+		}
 		return s.changeStatus(ctx, conv, kernel.StatusBot, uuid.NullUUID{}, "Диалог возвращён боту.")
 	})
 }
@@ -98,7 +108,14 @@ func (s *Service) CloseInactive(ctx context.Context, after time.Duration) error 
 			if err != nil {
 				return err
 			}
-			if conv.Status == kernel.StatusClosed || !conv.LastMessageAt.Before(before) {
+			if conv.Status == kernel.StatusClosed || conv.Status == kernel.StatusWaitingOperator || !conv.LastMessageAt.Before(before) {
+				return nil
+			}
+			form, err := s.repo.CurrentReturn(ctx, conv)
+			if err != nil {
+				return err
+			}
+			if form.Step == domain.ReturnSubmitted {
 				return nil
 			}
 			return s.changeStatus(ctx, conv, kernel.StatusClosed, uuid.NullUUID{}, "Диалог закрыт из-за отсутствия активности.")

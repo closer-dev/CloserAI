@@ -362,6 +362,81 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	require.Contains(t, pack.Contents["CloserAI-returns.md"], "14 календарных дней")
 	require.Contains(t, pack.Contents["CloserAI-guide.html"], "<title>Что спросить у CloserAI</title>")
 
+	t.Run("return request through Telegram and the operator desk", func(t *testing.T) {
+		update := int64(200)
+		ask := func(chat int64, text string) string {
+			t.Helper()
+			update++
+			require.Equal(t, http.StatusOK, deliver(bot.WebhookSecret, update, chat, text))
+			reply := nextTelegramEvent(t, replies)
+			require.Equal(t, chat, reply.ChatID)
+			return reply.Text
+		}
+		require.Contains(t, ask(51, "Мне не нужен оператор, сколько занимает доставка?"), "Доставка занимает два дня")
+		require.Contains(t, ask(51, "Хочу вернуть товар"), "номер заказа")
+		require.Contains(t, ask(51, "A-123"), "причину")
+		require.Contains(t, ask(51, "Не подошёл размер"), "Проверьте заявку")
+		require.Contains(t, ask(51, "Изменить номер заказа"), "номер заказа")
+		review := ask(51, "A-789")
+		require.Contains(t, review, "A-789")
+		require.Contains(t, review, "Не подошёл размер")
+		receipt := ask(51, "✅ Подтвердить заявку")
+		var convID uuid.UUID
+		var number int64
+		require.NoError(t, pool.QueryRow(ctx, `SELECT r.conversation_id, r.number FROM return_requests r
+			JOIN conversations c ON c.id=r.conversation_id WHERE c.tenant_id=$1 AND r.step='submitted'`, owner.TenantID).Scan(&convID, &number))
+		label := fmt.Sprintf("Заявка на возврат №%d", number)
+		require.Contains(t, receipt, label)
+		// Telegram redelivers the same update, then the customer taps again.
+		require.Equal(t, http.StatusOK, deliver(bot.WebhookSecret, update, 51, "✅ Подтвердить заявку"))
+		require.Contains(t, ask(51, "✅ Подтвердить заявку"), label)
+		var notes int
+		require.NoError(t, pool.QueryRow(ctx, "SELECT count(*) FROM messages WHERE conversation_id=$1 AND sender='system' AND text LIKE $2", convID, label+"%").Scan(&notes))
+		require.Equal(t, 1, notes)
+		path := "/api/conversations/" + convID.String()
+		list := request(http.MethodGet, "/api/conversations?status=waiting_operator", nil, "", "", &operator)
+		require.Contains(t, list.Body.String(), convID.String())
+		detail := request(http.MethodGet, path, nil, "", "", &operator)
+		require.Contains(t, detail.Body.String(), label+`\nЗаказ: A-789\nПричина: Не подошёл размер`)
+		require.Equal(t, http.StatusNotFound, request(http.MethodPost, path+"/take", nil, "", "", &other).Code)
+		require.NotContains(t, ask(52, "/status"), label)
+		require.Contains(t, ask(51, "/cancel"), label)
+		require.Equal(t, http.StatusNoContent, request(http.MethodPost, path+"/take", nil, "", "", &operator).Code)
+		require.Contains(t, ask(51, "/status"), "в работе у специалиста")
+		require.Equal(t, http.StatusNoContent, request(http.MethodPost, path+"/release", nil, "", "", &operator).Code)
+		require.Contains(t, ask(51, "/status"), "ждёт специалиста")
+		require.Equal(t, http.StatusNoContent, request(http.MethodPost, path+"/close", nil, "", "", &owner).Code)
+		afterClose := ask(51, "/status")
+		require.Contains(t, afterClose, label)
+		require.Contains(t, afterClose, "обращение закрыто")
+		require.Contains(t, ask(51, "/return"), "номер заказа")
+		require.Contains(t, ask(51, "/cancel"), "Заявка не отправлена")
+
+		// Two distinct button taps may run on separate River workers.
+		require.Contains(t, ask(53, "/return"), "номер заказа")
+		require.Contains(t, ask(53, "C-500"), "причину")
+		require.Contains(t, ask(53, "Повреждена упаковка"), "Проверьте заявку")
+		var taps sync.WaitGroup
+		results := make(chan int, 2)
+		for _, id := range []int64{update + 1, update + 2} {
+			taps.Go(func() { results <- deliver(bot.WebhookSecret, id, 53, "✅ Подтвердить заявку") })
+		}
+		taps.Wait()
+		require.Equal(t, http.StatusOK, <-results)
+		require.Equal(t, http.StatusOK, <-results)
+		require.Contains(t, nextTelegramEvent(t, replies).Text, "Заявка на возврат №")
+		require.Eventually(t, func() bool {
+			var forms, notes, inputs int
+			err := pool.QueryRow(ctx, `SELECT count(DISTINCT r.number),
+				count(m.id) FILTER (WHERE m.sender='system' AND m.text LIKE 'Заявка на возврат №%'),
+				count(m.id) FILTER (WHERE m.sender='customer' AND m.text='✅ Подтвердить заявку')
+				FROM return_requests r JOIN conversations c ON c.id=r.conversation_id
+				JOIN messages m ON m.conversation_id=c.id
+				WHERE c.tenant_id=$1 AND r.order_number='C-500' AND r.step='submitted'`, owner.TenantID).Scan(&forms, &notes, &inputs)
+			return err == nil && forms == 1 && notes == 1 && inputs == 2
+		}, 10*time.Second, 50*time.Millisecond)
+	})
+
 }
 
 func nextTelegramEvent[T any](t *testing.T, events <-chan T) T {

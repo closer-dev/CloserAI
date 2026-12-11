@@ -106,5 +106,6 @@ WHERE tenant_id = sqlc.arg(tenant_id) AND id = sqlc.arg(id) AND status = sqlc.ar
 -- name: ListInactiveConversations :many
 SELECT c.tenant_id, c.id FROM conversations c
 JOIN customers cu ON cu.id = c.customer_id
-WHERE c.status <> 'closed' AND c.last_message_at < $1 AND cu.tg_user_id > 0
+WHERE c.status NOT IN ('closed', 'waiting_operator') AND c.last_message_at < $1 AND cu.tg_user_id > 0
+  AND NOT EXISTS (SELECT 1 FROM return_requests r WHERE r.conversation_id = c.id AND r.step = 'submitted')
 ORDER BY c.last_message_at LIMIT 100;

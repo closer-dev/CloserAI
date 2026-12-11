@@ -11,6 +11,10 @@ import (
 
 type Querier interface {
 	CountConversationsByStatus(ctx context.Context, arg CountConversationsByStatusParams) ([]CountConversationsByStatusRow, error)
+	CreateReturn(ctx context.Context, arg CreateReturnParams) (int64, error)
+	CurrentReturn(ctx context.Context, arg CurrentReturnParams) (CurrentReturnRow, error)
+	CurrentReturnPrompt(ctx context.Context, arg CurrentReturnPromptParams) (CurrentReturnPromptRow, error)
+	DropReturnDraft(ctx context.Context, arg DropReturnDraftParams) error
 	GetConversation(ctx context.Context, arg GetConversationParams) (GetConversationRow, error)
 	GetMessage(ctx context.Context, arg GetMessageParams) (Message, error)
 	// Гонку двух первых сообщений решает частичный уникальный индекс
@@ -19,6 +23,7 @@ type Querier interface {
 	// Повтор того же сообщения Telegram (messages_tg_message_idx) ничего не
 	// вставляет и не возвращает строк.
 	InsertMessage(ctx context.Context, arg InsertMessageParams) (Message, error)
+	LastSubmittedReturn(ctx context.Context, arg LastSubmittedReturnParams) (LastSubmittedReturnRow, error)
 	ListConversations(ctx context.Context, arg ListConversationsParams) ([]ListConversationsRow, error)
 	ListInactiveConversations(ctx context.Context, lastMessageAt time.Time) ([]ListInactiveConversationsRow, error)
 	ListMessages(ctx context.Context, arg ListMessagesParams) ([]Message, error)
@@ -26,10 +31,13 @@ type Querier interface {
 	// Незакрытый диалог клиента с ботом; строка блокируется до конца транзакции,
 	// чтобы сообщения одного диалога обрабатывались по очереди.
 	LockOpenConversation(ctx context.Context, arg LockOpenConversationParams) (LockOpenConversationRow, error)
+	MarkReturnPromptDelivered(ctx context.Context, arg MarkReturnPromptDeliveredParams) error
 	ReceiveTelegramMessage(ctx context.Context, arg ReceiveTelegramMessageParams) (int64, error)
+	SaveReturnPrompt(ctx context.Context, arg SaveReturnPromptParams) error
 	SetConversationStatus(ctx context.Context, arg SetConversationStatusParams) (int64, error)
 	TakeConversation(ctx context.Context, arg TakeConversationParams) (int64, error)
 	TouchConversation(ctx context.Context, arg TouchConversationParams) error
+	UpdateReturn(ctx context.Context, arg UpdateReturnParams) (int64, error)
 	// Владелец таблиц customers, conversations, messages — контекст conversation.
 	// Запросы панели фильтруют по tenant_id.
 	// Профиль в Telegram мог измениться — обновляем его при каждом сообщении.

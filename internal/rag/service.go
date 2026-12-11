@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -29,8 +28,6 @@ const instructions = "Ты помощник службы поддержки. О�
 	"Приводи ссылки в виде [1], [2]. Не придумывай условия, ссылки и сроки. " +
 	"Если источники не отвечают на вопрос, верни ровно " + operatorMarker + "."
 
-var operatorRequest = regexp.MustCompile(`(?i)^(оператор|человек|специалист|менеджер|operator|human|agent|/operator(?:@[a-z0-9_]+)?)[.!?\s]*$|(?:позвать|позовите|позови|зовите|зови|подключите|подключи|переключите|переключи|соедините|соедини|свяжите|хочу\s+поговорить|можно|нужен|дайте)[^.!?]{0,45}(?:оператор|человек|специалист|менеджер)|(?:human|live) (?:agent|support)|speak to (?:a )?(?:human|person|agent)`)
-
 type Searcher interface {
 	Search(context.Context, uuid.UUID, kernel.KnowledgeScope, string, []float32) ([]kernel.Source, error)
 }
@@ -51,7 +48,7 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 		strings.ContainsRune(req.Question, 0) || utf8.RuneCountInString(req.Question) > 4096 {
 		return Result{}, domain.ErrInvalidQuestion
 	}
-	if req.Scope.TelegramUser == 0 && operatorRequest.MatchString(req.Question) {
+	if req.Scope.TelegramUser == 0 && kernel.RequestsOperator(req.Question) {
 		return handoff("operator_requested", nil), nil
 	}
 	req.History = req.History[max(0, len(req.History)-3):]

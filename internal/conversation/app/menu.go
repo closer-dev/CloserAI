@@ -50,7 +50,7 @@ func (s *Service) keyboard(status kernel.ConversationStatus, faq bool) channel.P
 	case kernel.StatusOperator:
 		rows = [][]string{{domain.ButtonStatus, domain.ButtonMenu}, {channel.FilesButton}}
 	default:
-		rows = [][]string{{domain.ButtonFAQ, domain.ButtonStatus}, {channel.FilesButton, domain.ButtonOperator}, {channel.ShareButton, channel.TestFilesButton}}
+		rows = [][]string{{domain.ButtonFAQ, domain.ButtonStatus}, {channel.FilesButton, domain.ButtonOperator}, {channel.ShareButton, channel.TestFilesButton}, {returnButton}}
 		if faq && s.demoFAQ {
 			rows = [][]string{
 				{demoExamples[0].button, demoExamples[1].button},

@@ -180,7 +180,19 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 			return err
 		}
 		s.events.Publish(ctx, messageCreated(in.TenantID, msg))
-		if !s.canReply(conv, msg) {
+		lastPrompt, err := s.repo.CurrentReturnPrompt(ctx, conv)
+		if err != nil {
+			return err
+		}
+		if msg.TgMessageID > 0 && msg.TgMessageID < lastPrompt.TelegramID {
+			// A delayed webhook must not overwrite a later choice in this form.
+			return nil
+		}
+		prepared, err := s.prepareReturn(ctx, conv, msg, lastPrompt)
+		if err != nil {
+			return err
+		}
+		if !prepared && !s.canReply(conv, msg) {
 			return nil
 		}
 		return s.replies.ScheduleReply(ctx, ReplyTask{
@@ -210,7 +222,15 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 		return err
 	}
 
-	if !s.canReply(conv, question) {
+	prompt, err := s.repo.CurrentReturnPrompt(ctx, conv)
+	if err != nil {
+		return err
+	}
+	formReply := prompt.MessageID == question.ID
+	if prompt.MessageID > question.ID || (formReply && prompt.Delivered) {
+		return nil
+	}
+	if !formReply && !s.canReply(conv, question) {
 		return nil
 	}
 
@@ -218,6 +238,8 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 	var greeting string
 	var answer Answer
 	switch {
+	case formReply:
+		// The incoming transaction already advanced the form and stored its reply.
 	case command == domain.StartCommand && conv.BotReplies():
 		greeting, err = s.bots.Greeting(ctx, conv.TenantID, conv.BotID)
 	case command != "":
@@ -238,12 +260,32 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 		if errors.Is(err, domain.ErrNotFound) {
 			return nil
 		}
-		if err != nil || !s.canReply(current, question) {
+		if err != nil {
 			return err
+		}
+		prompt, err := s.repo.CurrentReturnPrompt(ctx, current)
+		if err != nil {
+			return err
+		}
+		formReply := prompt.MessageID == question.ID
+		if prompt.MessageID > question.ID || (formReply && prompt.Delivered) {
+			return nil
+		}
+		if !formReply && !s.canReply(current, question) {
+			return nil
+		}
+		if current.Status == kernel.StatusClosed && prompt.Keyboard != domain.ReturnSubmitted {
+			return nil
 		}
 		presentation := channel.Presentation{}
 		response := commandReply{text: answer.Text}
 		switch {
+		case formReply:
+			if !current.BotReplies() && (prompt.Keyboard == domain.ReturnOrder || prompt.Keyboard == domain.ReturnReason || prompt.Keyboard == domain.ReturnReview) {
+				return nil
+			}
+			response.text = prompt.Body
+			presentation = s.returnKeyboard(current, prompt.Keyboard)
 		case command != "":
 			response = s.commandResponse(current, command, greeting)
 			status := current.Status
@@ -266,6 +308,9 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 			return sendErr
 		}
 		deliveryErr = sendErr
+		if formReply && sendErr == nil {
+			return s.repo.MarkReturnPromptDelivered(ctx, current, question.ID)
+		}
 		if response.nextStatus != "" {
 			return s.changeStatus(ctx, current, response.nextStatus, uuid.NullUUID{}, response.statusNote)
 		}

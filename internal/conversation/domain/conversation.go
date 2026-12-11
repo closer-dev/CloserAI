@@ -133,6 +133,13 @@ func Truncate(text string) string {
 // Repository — порт хранения. Методы с tenantID видят только данные этой
 // компании. Работают в транзакции из ctx, если она открыта.
 type Repository interface {
+	CurrentReturn(context.Context, Conversation) (ReturnRequest, error)
+	LastSubmittedReturn(context.Context, Conversation) (ReturnRequest, error)
+	SaveReturn(context.Context, Conversation, ReturnRequest) error
+	DropReturnDraft(context.Context, Conversation) error
+	SaveReturnPrompt(context.Context, Conversation, ReturnPrompt) error
+	CurrentReturnPrompt(context.Context, Conversation) (ReturnPrompt, error)
+	MarkReturnPromptDelivered(context.Context, Conversation, int64) error
 	// UpsertCustomer создаёт клиента или обновляет его профиль.
 	UpsertCustomer(ctx context.Context, c Customer) (Customer, error)
 	// OpenConversation возвращает незакрытый диалог клиента с ботом, создавая

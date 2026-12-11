@@ -106,6 +106,22 @@ type ReceivedTelegramMessage struct {
 	MessageID int64
 }
 
+type ReturnPrompt struct {
+	ConversationID uuid.UUID
+	MessageID      int64
+	Body           string
+	Keyboard       string
+	Delivered      bool
+}
+
+type ReturnRequest struct {
+	Number         int64
+	ConversationID uuid.UUID
+	Step           string
+	OrderNumber    string
+	Reason         string
+}
+
 type Tenant struct {
 	ID        uuid.UUID
 	Name      string
