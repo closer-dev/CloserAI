@@ -44,14 +44,7 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 
 	var sendCalls atomic.Int64
 	var messageID atomic.Int64
-	type telegramReply struct {
-		ChatID   int64  `json:"chat_id"`
-		Text     string `json:"text"`
-		ThreadID int64  `json:"message_thread_id"`
-		Reply    struct {
-			MessageID int64 `json:"message_id"`
-		} `json:"reply_parameters"`
-	}
+
 	replies := make(chan telegramReply, 20)
 	queries := make(chan string, 12)
 	type album struct {
@@ -362,6 +355,9 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	require.Contains(t, pack.Contents["CloserAI-returns.md"], "14 календарных дней")
 	require.Contains(t, pack.Contents["CloserAI-guide.html"], "<title>Что спросить у CloserAI</title>")
 
+	suite := supportFixture{t: t, pool: pool, bot: bot.ID, owner: owner, operator: operator, other: other, request: request, replies: replies,
+		send: func(id, chat int64, text string) int { return deliver(bot.WebhookSecret, id, chat, text) }, update: 1000}
+	suite.calendar()
 	t.Run("return request through Telegram and the operator desk", func(t *testing.T) {
 		update := int64(200)
 		ask := func(chat int64, text string) string {
@@ -467,4 +463,13 @@ func createWorkflowActor(t *testing.T, pool *pgxpool.Pool, tenant uuid.UUID, rol
 	require.NoError(t, pool.QueryRow(ctx, `INSERT INTO users (tenant_id,email,password_hash,role,email_verified_at)
         VALUES ($1,$2,'test',$3,now()) RETURNING id`, tenant, email, role).Scan(&userID))
 	return kernel.Identity{UserID: userID, TenantID: tenant, Role: role, EmailVerified: true}
+}
+
+type telegramReply struct {
+	ChatID   int64  `json:"chat_id"`
+	Text     string `json:"text"`
+	ThreadID int64  `json:"message_thread_id"`
+	Reply    struct {
+		MessageID int64 `json:"message_id"`
+	} `json:"reply_parameters"`
 }

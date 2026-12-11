@@ -1,0 +1,140 @@
+// Package support implements the business workflows behind the private Telegram chat.
+package support
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+
+	"closerai/internal/kernel"
+	"closerai/internal/kernel/channel"
+	"closerai/internal/platform/db"
+	"closerai/internal/platform/jobs"
+	"closerai/internal/platform/llm"
+)
+
+type Service struct {
+	pool   *pgxpool.Pool
+	tx     *db.TxManager
+	queue  *jobs.Queue
+	sender channel.Sender
+	model  llm.Provider
+}
+
+func New(pool *pgxpool.Pool, queue *jobs.Queue, sender channel.Sender, model llm.Provider) *Service {
+	s := &Service{pool: pool, tx: db.NewTxManager(pool), queue: queue, sender: sender, model: model}
+	jobs.Register(queue, &noticeWorker{s: s})
+	jobs.Register(queue, &tickWorker{s: s})
+	queue.AddPeriodic(river.NewPeriodicJob(river.PeriodicInterval(time.Minute), func() (river.JobArgs, *river.InsertOpts) { return tick{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}))
+	return s
+}
+func (s *Service) q(ctx context.Context) db.DBTX { return db.Executor(ctx, s.pool) }
+func say(text string, buttons ...[]string) kernel.SupportReply {
+	return kernel.SupportReply{Text: text, Buttons: buttons}
+}
+func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string) (kernel.SupportReply, error) {
+	fields := strings.Fields(text)
+	if len(fields) == 0 {
+		return kernel.SupportReply{}, nil
+	}
+	cmd, _, _ := strings.Cut(strings.ToLower(fields[0]), "@")
+	switch cmd {
+	case "/wait", "/book", "/decline", "/unwait", "/unbook":
+		return s.waitCommand(ctx, c, cmd, fields[1:])
+	}
+	return kernel.SupportReply{}, nil
+}
+
+type notice struct {
+	ID uuid.UUID `json:"id"`
+}
+
+func (notice) Kind() string { return "support.notify" }
+
+type noticeWorker struct {
+	river.WorkerDefaults[notice]
+	s *Service
+}
+
+func (w *noticeWorker) Work(ctx context.Context, job *river.Job[notice]) error {
+	s := w.s
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		var bot uuid.UUID
+		var chat int64
+		var topic, key, body string
+		var encoded []byte
+		err := s.q(ctx).QueryRow(ctx, `SELECT bot_id,chat_id,topic,event_key,body,buttons FROM support_notices
+		WHERE id=$1 AND delivered_at IS NULL FOR UPDATE`, job.Args.ID).Scan(&bot, &chat, &topic, &key, &body, &encoded)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		valid, err := s.noticeRelevant(ctx, topic, key)
+		if err != nil {
+			return err
+		}
+		if valid {
+			var buttons [][]string
+			if err := json.Unmarshal(encoded, &buttons); err != nil {
+				return err
+			}
+			_, err = s.sender.Send(ctx, bot, chat, body, channel.Presentation{Keyboard: buttons})
+			if err != nil {
+				return err
+			}
+		}
+		_, err = s.q(ctx).Exec(ctx, "UPDATE support_notices SET delivered_at=now() WHERE id=$1", job.Args.ID)
+		return err
+	})
+}
+func (s *Service) noticeRelevant(ctx context.Context, topic, key string) (bool, error) {
+	if topic != "offer" {
+		return true, nil
+	}
+	var active bool
+	err := s.q(ctx).QueryRow(ctx, "SELECT EXISTS(SELECT FROM support_offers WHERE id=$1 AND state='offered' AND expires_at>now())", key).Scan(&active)
+	return active, err
+}
+func (s *Service) notify(ctx context.Context, bot uuid.UUID, chat int64, topic, key, body string, buttons [][]string) error {
+	data, err := json.Marshal(buttons)
+	if err != nil {
+		return err
+	}
+	var id uuid.UUID
+	err = s.q(ctx).QueryRow(ctx, `INSERT INTO support_notices(bot_id,chat_id,topic,event_key,body,buttons)
+	VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING RETURNING id`, bot, chat, topic, key, body, data).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	return s.queue.Enqueue(ctx, notice{id}, nil)
+}
+
+type tick struct{}
+
+func (tick) Kind() string { return "support.tick" }
+
+type tickWorker struct {
+	river.WorkerDefaults[tick]
+	s *Service
+}
+
+func (w *tickWorker) Work(ctx context.Context, _ *river.Job[tick]) error {
+	return w.s.refreshCalendars(ctx)
+}
+
+func calendarLock(ctx context.Context, q db.DBTX, id uuid.UUID) error {
+	var locked uuid.UUID
+	return q.QueryRow(ctx, "SELECT id FROM support_calendars WHERE id=$1 FOR UPDATE", id).Scan(&locked)
+}

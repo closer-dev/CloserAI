@@ -23,6 +23,7 @@ import (
 	botdomain "closerai/internal/bot/domain"
 	"closerai/internal/conversation"
 	convapp "closerai/internal/conversation/app"
+	"closerai/internal/kernel"
 	"closerai/internal/knowledge"
 	knowledgedomain "closerai/internal/knowledge/domain"
 	"closerai/internal/platform/config"
@@ -38,6 +39,7 @@ import (
 	"closerai/internal/platform/mailer"
 	"closerai/internal/rag"
 	ragapi "closerai/internal/rag/api"
+	"closerai/internal/support"
 	"closerai/internal/telegram"
 	"closerai/internal/tenant"
 	"closerai/web"
@@ -267,16 +269,17 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		return nil, nil, err
 	}
 	features.telegram = tgMod.Service
+	supportMod := support.New(pool, p.Jobs, sender{tg: tgMod.Service}, p.LLM)
 	convMod, err := conversation.New(conversation.Deps{
-		Pool:       pool,
-		Tx:         p.Tx,
-		Events:     p.Events,
-		Jobs:       p.Jobs,
-		Answers:    ragAnswers{service: ragService, bots: botMod.Service},
-		CloseAfter: cfg.ConversationAutoClose,
-		DemoFAQ:    cfg.TelegramDemoFAQ,
-		Bots:       botProfile{bots: botMod.Service},
-		Sender:     sender{tg: tgMod.Service},
+		Pool:    pool,
+		Tx:      p.Tx,
+		Events:  p.Events,
+		Jobs:    p.Jobs,
+		Answers: ragAnswers{service: ragService, bots: botMod.Service},
+		Support: supportMod, CloseAfter: cfg.ConversationAutoClose,
+		DemoFAQ: cfg.TelegramDemoFAQ,
+		Bots:    botProfile{bots: botMod.Service},
+		Sender:  sender{tg: tgMod.Service},
 	})
 	if err != nil {
 		return nil, nil, err
@@ -294,6 +297,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	botMod.Routes(private)
 	knowledgeMod.Routes(private)
 	convMod.Routes(private)
+	supportMod.Routes(private, authapi.FromContext, authapi.RequireRole(kernel.RoleOwner))
 	ragapi.Routes(private, ragService, func(c *gin.Context, id uuid.UUID) (string, float64, error) {
 		if id == uuid.Nil {
 			return "", botdomain.DefaultHandoffThreshold, nil

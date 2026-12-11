@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -71,7 +72,12 @@ type BotProfile interface {
 	Greeting(ctx context.Context, tenantID, botID uuid.UUID) (string, error)
 }
 
+type Support interface {
+	Handle(context.Context, kernel.SupportChat, string) (kernel.SupportReply, error)
+}
+
 type Deps struct {
+	Support Support
 	Repo    domain.Repository
 	Tx      TxManager
 	Events  Events
@@ -84,6 +90,7 @@ type Deps struct {
 }
 
 type Service struct {
+	support Support
 	repo    domain.Repository
 	tx      TxManager
 	events  Events
@@ -104,7 +111,7 @@ func NewService(d Deps) (*Service, error) {
 		d.Now = time.Now
 	}
 	return &Service{
-		repo: d.Repo, tx: d.Tx, events: d.Events, replies: d.Replies,
+		support: d.Support, repo: d.Repo, tx: d.Tx, events: d.Events, replies: d.Replies,
 		answers: d.Answers, bots: d.Bots, sender: d.Sender, demoFAQ: d.DemoFAQ, now: d.Now,
 	}, nil
 }
@@ -191,6 +198,28 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 		prepared, err := s.prepareReturn(ctx, conv, msg, lastPrompt)
 		if err != nil {
 			return err
+		}
+		if !prepared && s.support != nil && !msg.Attachment {
+			reply, err := s.support.Handle(ctx, supportChat(conv), msg.Text)
+			if err != nil {
+				return err
+			}
+			if reply.Text != "" {
+				buttons, err := json.Marshal(reply.Buttons)
+				if err != nil {
+					return err
+				}
+				err = s.repo.SaveReturnPrompt(ctx, conv, domain.ReturnPrompt{MessageID: msg.ID, Body: reply.Text, Keyboard: "support:" + string(buttons)})
+				if err != nil {
+					return err
+				}
+				if reply.Handoff && conv.BotReplies() {
+					if err := s.changeStatus(ctx, conv, kernel.StatusWaitingOperator, uuid.NullUUID{}, reply.Text); err != nil {
+						return err
+					}
+				}
+				prepared = true
+			}
 		}
 		if !prepared && !s.canReply(conv, msg) {
 			return nil
@@ -286,6 +315,15 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 			}
 			response.text = prompt.Body
 			presentation = s.returnKeyboard(current, prompt.Keyboard)
+			if encoded, ok := strings.CutPrefix(prompt.Keyboard, "support:"); ok {
+				var buttons [][]string
+				if err := json.Unmarshal([]byte(encoded), &buttons); err != nil {
+					return err
+				}
+				if len(buttons) > 0 {
+					presentation.Keyboard = buttons
+				}
+			}
 		case command != "":
 			response = s.commandResponse(current, command, greeting)
 			status := current.Status
@@ -397,4 +435,8 @@ func messageCreated(tenantID uuid.UUID, m domain.Message) kernel.MessageCreated 
 		Sources:        m.Sources,
 		CreatedAt:      m.CreatedAt,
 	}
+}
+
+func supportChat(c domain.Conversation) kernel.SupportChat {
+	return kernel.SupportChat{TenantID: c.TenantID, BotID: c.BotID, CustomerID: c.CustomerID, ConversationID: c.ID, ChatID: c.ChatID, Status: c.Status}
 }

@@ -22,6 +22,7 @@ import (
 )
 
 type Deps struct {
+	Support    app.Support
 	Pool       *pgxpool.Pool
 	Tx         app.TxManager
 	Events     app.Events
@@ -40,7 +41,7 @@ type Module struct {
 
 func New(d Deps) (*Module, error) {
 	svc, err := app.NewService(app.Deps{
-		Repo:    postgres.NewRepository(d.Pool),
+		Support: d.Support, Repo: postgres.NewRepository(d.Pool),
 		Tx:      d.Tx,
 		Events:  d.Events,
 		Replies: convjobs.ReplyScheduler{Queue: d.Jobs},
