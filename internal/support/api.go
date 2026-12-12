@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"closerai/internal/kernel"
 	"closerai/internal/platform/httpx"

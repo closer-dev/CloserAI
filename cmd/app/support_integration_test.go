@@ -60,7 +60,7 @@ func (f *supportFixture) calendar(deliverJSON func(string)) {
 	}
 	slot(9, true, 200)
 	slot(16, false, 200) // noon and 19:00 in Moscow
-	require.Contains(t, f.ask(71, "/wait master 18:00"), "Вы в листе ожидания")
+	require.Contains(t, f.ask(71, "Мне нужна запись после шести вечера"), "Вы в листе ожидания")
 	require.Contains(t, f.ask(72, "/wait master 18:00"), "Вы в листе ожидания")
 	slot(16, true, 200)
 	offer := nextTelegramEvent(t, f.replies)
@@ -138,10 +138,26 @@ func (f *supportFixture) desk() {
 		return true
 	}, 12*time.Second, 100*time.Millisecond)
 	f.api(f.operator, "POST", "/gaps/"+id+"/approve", `{"answer":"только по договоренности"}`, 403)
+	ownerLink := link("/staff/access", f.owner)
+	require.Contains(t, f.ask(81, ownerLink), "подключены")
+	require.NoError(t, f.tick())
+	require.Contains(t, f.receive(81), "Вопросы без ответа")
+	f.api(f.owner, "DELETE", "/staff/access", "", 200)
 	answer := `{"answer":"Продление хранения на неделю согласуется с пунктом выдачи."}`
 	first := f.api(f.owner, "POST", "/gaps/"+id+"/approve", answer, 200)
 	require.JSONEq(t, first, f.api(f.owner, "POST", "/gaps/"+id+"/approve", answer, 200))
 	require.NotContains(t, f.api(f.other, "GET", "/gaps", "", 404), id)
+	var approved struct {
+		Document uuid.UUID `json:"document_id"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(first), &approved))
+	require.Eventually(t, func() bool {
+		var ready bool
+		return f.pool.QueryRow(context.Background(), "SELECT status='ready' FROM documents WHERE id=$1", approved.Document).Scan(&ready) == nil && ready
+	}, 12*time.Second, time.Second/10)
+	require.Contains(t, f.ask(80, "Как продлить хранение?"), "согласуется с пунктом")
+	require.Contains(t, f.ask(75, "/order ABC-1"), "TR-15267")
+	require.NotContains(t, f.ask(76, "/order ABC-1"), "TR-15267")
 	// Backdate one waiting ticket and trigger the same periodic River worker.
 	var conv string
 	err := f.pool.QueryRow(context.Background(), `UPDATE support_handoffs SET due_at=now()-interval '1 minute' WHERE conversation_id IN
@@ -178,13 +194,18 @@ func (f *supportFixture) policy(base uuid.UUID) {
 	require.NoError(t, json.Unmarshal(r.Body.Bytes(), &v))
 	path := "/drafts/" + v.ID.String()
 	require.Eventually(t, func() bool { return strings.Contains(f.api(f.owner, "GET", path, "", 200), `"index_status":"ready"`) }, 10*time.Second, time.Second/10)
+	require.Eventually(t, func() bool {
+		raw := f.api(f.owner, "GET", path, "", 200)
+		return strings.Contains(raw, "5999") && strings.Contains(raw, "6001")
+	}, 15*time.Second, time.Second/10)
+	f.api(f.owner, "POST", path+"/check", `{"cases":[{"question":"Сколько дней занимает доставка?","expected":"несуществующий срок"}]}`, 200)
 	f.api(f.owner, "POST", path+"/publish", "", 409)
 	test := `{"cases":[{"question":"Сколько дней занимает доставка?","expected":"три дня"}]}`
 	f.api(f.owner, "POST", path+"/check", test, 200)
-	require.Eventually(t, func() bool { return strings.Contains(f.api(f.owner, "GET", path, "", 200), `"matches_expected":true`) }, 12*time.Second, time.Second/10)
 	var report struct {
 		Cases []struct {
-			Before struct {
+			Question string `json:"question"`
+			Before   struct {
 				Text      string
 				Documents []uuid.UUID
 			} `json:"before_answer"`
@@ -192,12 +213,34 @@ func (f *supportFixture) policy(base uuid.UUID) {
 				Text      string
 				Documents []uuid.UUID
 			} `json:"after_answer"`
-			Changed bool
+			Changed         bool
+			State           string
+			MatchesExpected *bool `json:"matches_expected"`
 		}
 	}
-	require.NoError(t, json.Unmarshal([]byte(f.api(f.owner, "GET", path, "", 200)), &report))
-	require.Len(t, report.Cases, 1)
-	row := report.Cases[0]
+	require.Eventually(t, func() bool {
+		err := json.Unmarshal([]byte(f.api(f.owner, "GET", path, "", 200)), &report)
+		if err != nil || len(report.Cases) != 5 {
+			return false
+		}
+		for _, row := range report.Cases {
+			if row.State != "done" || row.Before.Text == "" || row.After.Text == "" {
+				return false
+			}
+		}
+		return true
+	}, 15*time.Second, time.Second/10)
+	idx := -1
+	for i, row := range report.Cases {
+		if row.Question == "Сколько дней занимает доставка?" {
+			idx = i
+			break
+		}
+	}
+	require.NotEqual(t, -1, idx)
+	row := report.Cases[idx]
+	require.NotNil(t, row.MatchesExpected)
+	require.True(t, *row.MatchesExpected)
 	require.True(t, row.Changed)
 	require.Contains(t, row.Before.Text, "два дня")
 	require.Contains(t, row.After.Text, "три дня")
@@ -242,20 +285,25 @@ func (f *supportFixture) guides() {
 	require.Contains(t, f.api(f.operator, "GET", "/queue", "", 200), "ZX-100")
 }
 
-func (f *supportFixture) languages(speak func(string), deliverJSON func(string)) {
+func (f *supportFixture) languages(speak func(string), speechCalls func() int64, deliverJSON func(string)) {
 	t := f.t
+	var lastVoice string
 	voice := func(chat int64, seconds int) string {
 		f.update++
-		deliverJSON(fmt.Sprintf(`{"update_id":%d,"message":{"message_id":%d,"date":1700000000,"from":{"id":%d},"chat":{"id":%d,"type":"private"},"voice":{"file_id":"voice-test","file_unique_id":"voice-u","duration":%d,"file_size":12}}}`, f.update, f.update, chat, chat, seconds))
+		lastVoice = fmt.Sprintf(`{"update_id":%d,"message":{"message_id":%d,"date":1700000000,"from":{"id":%d},"chat":{"id":%d,"type":"private"},"voice":{"file_id":"voice-test","file_unique_id":"voice-u","duration":%d,"file_size":12}}}`, f.update, f.update, chat, chat, seconds)
+		deliverJSON(lastVoice)
 		return f.receive(chat)
 	}
 	require.Contains(t, voice(92, 8), "два дня")
+	require.EqualValues(t, 1, speechCalls())
+	deliverJSON(lastVoice) // Telegram retries the same message.
 	speak("Где мой заказ AB-123?")
 	require.Contains(t, voice(92, 8), "AB-123")
 	require.Contains(t, f.ask(92, "/voice_edit"), "исправленный")
 	require.Contains(t, f.ask(92, "Где мой заказ AB-124?"), "AB-124")
 	require.Contains(t, f.ask(92, "/voice_ok"), "личную ссылку")
 	require.Contains(t, voice(92, 181), "3 минут")
+	require.EqualValues(t, 2, speechCalls())
 	require.Contains(t, f.ask(93, "/language hy"), "армянский")
 	require.Contains(t, f.ask(93, "/operator"), "специалиста")
 	// In operator mode the customer's original goes to the desk silently.
@@ -279,4 +327,41 @@ func (f *supportFixture) languages(speak func(string), deliverJSON func(string))
 	require.Contains(t, detail, "Ваш заказ AB-125 стоит 1500 ₽")
 	r = f.request("POST", path+"/messages", strings.NewReader(`{"text":"сломанный тест AB-125"}`), "application/json", "", &f.operator)
 	require.Equal(t, 503, r.Code)
+}
+
+func (f *supportFixture) bookingRaces() {
+	t := f.t
+	f.api(f.owner, "PUT", "/calendars/repair", `{"title":"Ремонт","zone":"Europe/Moscow"}`, 200)
+	start := time.Now().UTC().Truncate(24 * time.Hour).Add(90 * time.Hour)
+	payload := fmt.Sprintf(`{"starts_at":%q,"available":true}`, start.Format(time.RFC3339))
+	for _, chat := range []int64{95, 96} {
+		require.Contains(t, f.ask(chat, "/wait repair 00:00"), "Вы в листе ожидания")
+	}
+	// Concurrent releases of the same time cannot generate two offers.
+	results := make(chan int, 2)
+	for range 2 {
+		go func() {
+			r := f.request("PUT", "/api/support/"+f.bot.String()+"/calendars/repair/slots", strings.NewReader(payload), "application/json", "", &f.owner)
+			results <- r.Code
+		}()
+	}
+	require.Equal(t, 200, <-results)
+	require.Equal(t, 200, <-results)
+	old := nextTelegramEvent(t, f.replies)
+	require.Equal(t, int64(95), old.ChatID)
+	action := strings.TrimPrefix(old.Markup.Inline[0][0].Data, "cw:/book ")
+	ctx := context.Background()
+	tag, err := f.pool.Exec(ctx, "UPDATE support_offers SET expires_at=now()-interval '1 minute' WHERE id=$1 AND state='offered'", action)
+	require.NoError(t, err)
+	require.EqualValues(t, 1, tag.RowsAffected())
+	require.NoError(t, f.tick())
+	fresh := nextTelegramEvent(t, f.replies)
+	require.Equal(t, int64(96), fresh.ChatID)
+	require.Contains(t, f.ask(95, "/book "+action), "недоступно")
+	cmd := strings.TrimPrefix(fresh.Markup.Inline[0][0].Data, "cw:")
+	require.Contains(t, f.ask(96, cmd), "подтверждена")
+	var booked, expired int
+	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FILTER(WHERE state='booked'),count(*) FILTER(WHERE state='expired') FROM support_offers o JOIN support_slots t ON t.id=o.slot_id JOIN support_calendars c ON c.id=t.calendar_id WHERE c.bot_id=$1 AND c.code='repair'`, f.bot).Scan(&booked, &expired))
+	require.Equal(t, 1, booked)
+	require.Equal(t, 1, expired)
 }

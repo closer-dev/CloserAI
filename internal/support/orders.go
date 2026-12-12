@@ -101,8 +101,8 @@ func (s *Service) Claim(ctx context.Context, c kernel.SupportChat, text string) 
 	_, err = s.q(ctx).Exec(ctx, "UPDATE support_orders SET customer_id=$1 WHERE bot_id=$2 AND id=$3 AND customer_id IS NULL", c.CustomerID, c.BotID, order)
 	return "/orders", err
 }
-func (s *Service) orders(ctx context.Context, c kernel.SupportChat) (kernel.SupportReply, error) {
-	rows, err := s.q(ctx).Query(ctx, "SELECT reference,status,tracking,expected FROM support_orders WHERE bot_id=$1 AND customer_id=$2 ORDER BY reference LIMIT 30", c.BotID, c.CustomerID)
+func (s *Service) orders(ctx context.Context, c kernel.SupportChat, reference string) (kernel.SupportReply, error) {
+	rows, err := s.q(ctx).Query(ctx, "SELECT reference,status,tracking,expected FROM support_orders WHERE bot_id=$1 AND customer_id=$2 AND ($3='' OR lower(reference)=lower($3)) ORDER BY reference LIMIT 30", c.BotID, c.CustomerID, reference)
 	if err != nil {
 		return kernel.SupportReply{}, err
 	}
@@ -125,6 +125,9 @@ func (s *Service) orders(ctx context.Context, c kernel.SupportChat) (kernel.Supp
 	if err := rows.Err(); err != nil {
 		return kernel.SupportReply{}, err
 	}
+	if len(entries) == 0 && reference != "" {
+		return say("В этом чате нет привязанного заказа с таким номером. Откройте личную ссылку из подтверждения покупки."), nil
+	}
 	if len(entries) == 0 {
 		return say("Откройте личную ссылку из подтверждения заказа, чтобы привязать его и увидеть статус."), nil
 	}
@@ -132,3 +135,5 @@ func (s *Service) orders(ctx context.Context, c kernel.SupportChat) (kernel.Supp
 }
 
 var orderQuestion = regexp.MustCompile(`(?i)(?:где (?:мой |моя )?(?:заказ|посылка)|(?:статус|статусе) моего заказа|отследить мой заказ)`)
+
+var orderReference = regexp.MustCompile(`(?i)(?:заказ(?:а)?|посылк[аи])\s+(?:[№#]\s*)?([\pL_0-9-]*[0-9][\pL_0-9-]*)`)

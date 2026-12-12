@@ -3,7 +3,6 @@ package support
 import (
 	"context"
 	"errors"
-	"fmt"
 	"regexp"
 	"strings"
 
@@ -74,6 +73,15 @@ func (s *Service) Gap(ctx context.Context, c kernel.SupportChat, msg int64, ques
 		return nil
 	}
 	example := privateDetails.ReplaceAllString(question, "[…]")
+	var names []string
+	if err := s.q(ctx).QueryRow(ctx, "SELECT ARRAY[first_name,last_name,username] FROM customers WHERE tenant_id=$1 AND id=$2", c.TenantID, c.CustomerID).Scan(&names); err != nil {
+		return err
+	}
+	for _, name := range names {
+		if len([]rune(strings.TrimSpace(name))) >= 3 {
+			example = regexp.MustCompile("(?i)"+regexp.QuoteMeta(name)).ReplaceAllString(example, "[…]")
+		}
+	}
 	var id int64
 	err := s.q(ctx).QueryRow(ctx, `INSERT INTO support_gaps(bot_id,message_id,example) VALUES($1,$2,left($3,400)) ON CONFLICT(message_id) DO NOTHING RETURNING id`, c.BotID, msg, example).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -95,24 +103,20 @@ func (w *gapWorker) Work(ctx context.Context, job *river.Job[gapJob]) error {
 	if err != nil {
 		return err
 	}
-	v, err := s.model.Embed(ctx, []string{text})
-	if err != nil {
-		return err
+	// If local embeddings are down, exact questions still reach the report.
+	var vector *pgvector.Vector
+	v, embedErr := s.model.Embed(ctx, []string{text})
+	if embedErr == nil && len(v) == 1 && llm.ValidateEmbedding(v[0]) == nil {
+		value := pgvector.NewVector(v[0])
+		vector = &value
 	}
-	if len(v) != 1 {
-		return fmt.Errorf("expected one gap embedding")
-	}
-	if err := llm.ValidateEmbedding(v[0]); err != nil {
-		return err
-	}
-	vector := pgvector.NewVector(v[0])
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		q := s.q(ctx)
 		var id uuid.UUID
 		if err := q.QueryRow(ctx, "SELECT id FROM bots WHERE id=$1 FOR UPDATE", bot).Scan(&id); err != nil {
 			return err
 		}
-		err := q.QueryRow(ctx, "SELECT id FROM support_gap_topics WHERE bot_id=$1 AND (lower(title)=lower($2) OR 1-(embedding <=> $3)>=0.84) ORDER BY embedding <=> $3 LIMIT 1", bot, text, vector).Scan(&id)
+		err := q.QueryRow(ctx, "SELECT id FROM support_gap_topics WHERE bot_id=$1 AND (lower(title)=lower($2) OR 1-(embedding <=> $3::vector)>=0.70) ORDER BY (lower(title)=lower($2)) DESC, embedding <=> $3::vector LIMIT 1", bot, text, vector).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = q.QueryRow(ctx, "INSERT INTO support_gap_topics(bot_id,title,embedding) VALUES($1,$2,$3) RETURNING id", bot, text, vector).Scan(&id)
 		}

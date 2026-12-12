@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"closerai/internal/kernel"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -120,9 +121,49 @@ func (s *Service) Voice(ctx context.Context, c kernel.SupportChat, input string,
 		}
 		return input, kernel.SupportReply{}, nil
 	}
-	if len(input) > 16384 {
+	if utf8.RuneCountInString(input) > 4096 {
 		return input, say("Сократите исправление до 4096 символов."), nil
 	}
 	_, err = q.Exec(ctx, `INSERT INTO support_voice_drafts VALUES($1,$2,false) ON CONFLICT(conversation_id) DO UPDATE SET transcript=excluded.transcript,editing=false`, c.ConversationID, input)
-	return input, say("Я услышал:\n"+input+"\nПроверьте текст и номер заказа.", []string{"/voice_ok", "/voice_edit", "/voice_cancel"}), err
+	prompt := "Я услышал:\n" + input + "\nПроверьте текст и номер заказа."
+	if utf8.RuneCountInString(prompt) > 4096 {
+		prompt = input // Keep the full transcript and its confirmation buttons within Telegram’s limit.
+	}
+	return input, say(prompt, []string{"/voice_ok", "/voice_edit", "/voice_cancel"}), err
 }
+
+// CachedSpeech avoids a second paid transcription if Telegram redelivers an
+// update or the inbox retries after the first transcription succeeded.
+func (s *Service) CachedSpeech(ctx context.Context, bot uuid.UUID, chat, id int64, read func() (string, error)) (string, error) {
+	lease := uuid.New()
+	var owned uuid.UUID
+	err := s.pool.QueryRow(ctx, `INSERT INTO support_speech_cache(bot_id,chat_id,message_id,lease) VALUES($1,$2,$3,$4)
+	ON CONFLICT(bot_id,chat_id,message_id) DO UPDATE SET lease=excluded.lease,updated_at=now()
+	WHERE support_speech_cache.transcript IS NULL AND support_speech_cache.updated_at<now()-interval '90 seconds' RETURNING lease`, bot, chat, id, lease).Scan(&owned)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var existing *string
+		err = s.pool.QueryRow(ctx, "SELECT transcript FROM support_speech_cache WHERE bot_id=$1 AND chat_id=$2 AND message_id=$3", bot, chat, id).Scan(&existing)
+		if err != nil {
+			return "", err
+		}
+		if existing == nil {
+			return "", ErrSpeechInProgress
+		}
+		return *existing, nil
+	}
+	if err != nil {
+		return "", err
+	}
+	text, err := read()
+	if err != nil {
+		_, _ = s.pool.Exec(ctx, "DELETE FROM support_speech_cache WHERE bot_id=$1 AND chat_id=$2 AND message_id=$3 AND lease=$4", bot, chat, id, lease)
+		return "", err
+	}
+	tag, err := s.pool.Exec(ctx, "UPDATE support_speech_cache SET transcript=$5,updated_at=now() WHERE bot_id=$1 AND chat_id=$2 AND message_id=$3 AND lease=$4", bot, chat, id, lease, text)
+	if err == nil && tag.RowsAffected() != 1 {
+		return "", ErrSpeechInProgress
+	}
+	return text, err
+}
+
+var ErrSpeechInProgress = errors.New("распознавание уже выполняется")

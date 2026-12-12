@@ -118,7 +118,7 @@ func (s *Service) deliverUpdate(ctx context.Context, inbox Inbox, bot domain.Cre
 			msg.ReplyText = ""
 		}
 		delivery := inbox
-		if action, _ := msg.PrivateAction(); action != "" {
+		if action, _ := msg.PrivateAction(); action != "" || msg.Voice != nil {
 			delivery = s.webhookInbox
 		}
 		err := delivery.Deliver(ctx, domain.Inbound{TenantID: bot.TenantID, BotID: bot.BotID, BotUsername: bot.Username, Message: msg})

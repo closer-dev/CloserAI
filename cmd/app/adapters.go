@@ -18,6 +18,7 @@ import (
 	"closerai/internal/kernel"
 	"closerai/internal/kernel/channel"
 	"closerai/internal/rag"
+	"closerai/internal/support"
 	tgapp "closerai/internal/telegram/app"
 	tgdomain "closerai/internal/telegram/domain"
 )
@@ -96,10 +97,17 @@ func (i inbox) Deliver(ctx context.Context, m tgdomain.Inbound) error {
 		case voice.Size > 8<<20 || m.Message.VoiceSeconds > 180:
 			in.VoiceProblem = "Пришлите голосовое до 3 минут и 8 МБ или напишите текстом."
 		default:
-			audio, err := i.features.telegram.Download(ctx, m.BotID, voice.ID, 8<<20)
-			if err == nil {
-				in.Text, err = i.features.speech.Transcribe(ctx, audio)
+			transcript, err := i.features.support.CachedSpeech(ctx, m.BotID, m.Message.ChatID, m.Message.ID, func() (string, error) {
+				audio, err := i.features.telegram.Download(ctx, m.BotID, voice.ID, 8<<20)
+				if err != nil {
+					return "", err
+				}
+				return i.features.speech.Transcribe(ctx, audio)
+			})
+			if errors.Is(err, support.ErrSpeechInProgress) {
+				return err
 			}
+			in.Text = transcript
 			if err != nil {
 				in.Text = "[Голосовое сообщение]"
 				in.VoiceProblem = "Не удалось разобрать голосовое. Пришлите его снова или напишите текстом."

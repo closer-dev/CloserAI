@@ -73,6 +73,7 @@ type BotProfile interface {
 }
 
 type Support interface {
+	Command(string) bool
 	Voice(context.Context, kernel.SupportChat, string, bool, string) (string, kernel.SupportReply, error)
 	IncomingLanguage(context.Context, kernel.SupportChat, int64, string) error
 	Outgoing(context.Context, kernel.SupportChat, string) (string, error)
@@ -193,9 +194,11 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 			text = "[Ссылка привязки]"
 		}
 		if s.support != nil && !late {
-			text, err = s.support.Claim(ctx, supportChat(conv), text)
-			if err != nil {
-				return err
+			if !in.Spoken {
+				text, err = s.support.Claim(ctx, supportChat(conv), text)
+				if err != nil {
+					return err
+				}
 			}
 			text, voiceReply, err = s.support.Voice(ctx, supportChat(conv), text, in.Spoken, in.VoiceProblem)
 			if err != nil {
@@ -218,7 +221,7 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 			return nil
 		} // Keep the message in the desk without replaying a stale action.
 		prepared := false
-		if voiceReply.Text == "" {
+		if voiceReply.Text == "" && (s.support == nil || !s.support.Command(msg.Text)) {
 			prepared, err = s.prepareReturn(ctx, conv, msg, lastPrompt)
 			if err != nil {
 				return err

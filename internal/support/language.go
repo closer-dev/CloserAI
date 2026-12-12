@@ -29,7 +29,7 @@ func (s *Service) language(ctx context.Context, c kernel.SupportChat, args []str
 	return say("Язык общения: " + languages[args[0]]), err
 }
 
-var protectedText = regexp.MustCompile(`(?i)https?://[^\s]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[\pL\d_-]*\d[\pL\d_./-]*(?:[ ,.:]\d+)*(?:\s?(?:₽|руб(?:лей|ля|ль)?\.?|AMD|USD|EUR|RUB|֏|€|\$))?|\b[A-Z]{2,}(?:-[A-Z]+)+\b`)
+var protectedText = regexp.MustCompile(`(?i)(?:артикул|SKU)[: #№-]*[A-ZА-Я_0-9-]+|(?:[€$₽֏]\s*)[0-9]+(?:[ ,.]\d+)*|https?://[^\s]+|[\w.+-]+@[\w.-]+\.[a-z]{2,}|[\pL\d_-]*\d[\pL\d_./-]*(?:[ ,.:]\d+)*(?:\s?(?:₽|руб(?:лей|ля|ль)?\.?|AMD|USD|EUR|RUB|֏|€|\$))?|\b[A-Z]{2,}(?:-[A-Z]+)+\b`)
 
 func (s *Service) translate(ctx context.Context, text, lang string) (string, error) {
 	if strings.Contains(text, "⟦") || strings.Contains(text, "⟧") {
@@ -76,7 +76,7 @@ func (s *Service) translate(ctx context.Context, text, lang string) (string, err
 		}
 		check = strings.ReplaceAll(check, key, "")
 	}
-	if strings.ContainsAny(check, "⟦⟧") || strings.IndexFunc(check, unicode.IsDigit) >= 0 {
+	if strings.ContainsAny(check, "⟦⟧₽€$֏") || strings.IndexFunc(check, unicode.IsDigit) >= 0 {
 		return "", errors.New("перевод добавил непроверенные реквизиты")
 	}
 	for i, v := range values {

@@ -35,6 +35,7 @@ type Service struct {
 func New(pool *pgxpool.Pool, queue *jobs.Queue, sender channel.Sender, model llm.Provider) *Service {
 	s := &Service{pool: pool, tx: db.NewTxManager(pool), queue: queue, sender: sender, model: model}
 	jobs.Register(queue, &translationWorker{s: s})
+	jobs.Register(queue, &planWorker{s: s})
 	jobs.Register(queue, &policyWorker{s: s})
 	jobs.Register(queue, &gapWorker{s: s})
 	jobs.Register(queue, &noticeWorker{s: s})
@@ -45,6 +46,18 @@ func New(pool *pgxpool.Pool, queue *jobs.Queue, sender channel.Sender, model llm
 func (s *Service) q(ctx context.Context) db.DBTX { return db.Executor(ctx, s.pool) }
 func say(text string, buttons ...[]string) kernel.SupportReply {
 	return kernel.SupportReply{Text: text, Buttons: buttons}
+}
+func (s *Service) Command(text string) bool {
+	f := strings.Fields(text)
+	if len(f) == 0 {
+		return false
+	}
+	cmd, _, _ := strings.Cut(strings.ToLower(f[0]), "@")
+	switch cmd {
+	case "/claim_invalid", "/staff_linked", "/orders", "/order", "/wait", "/book", "/decline", "/unbook", "/unwait", "/incidents", "/watch", "/unwatch", "/language", "/branch":
+		return true
+	}
+	return false
 }
 func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string) (kernel.SupportReply, error) {
 	fields := strings.Fields(text)
@@ -58,7 +71,7 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 	case "/voice_ok", "/voice_edit", "/voice_cancel":
 		return say("Нет голосового сообщения для подтверждения."), nil
 	case "/orders", "/order":
-		return s.orders(ctx, c)
+		return s.orders(ctx, c, strings.Join(fields[1:], " "))
 	case "/staff_linked":
 		return say("Напоминания об очереди подключены."), nil
 	case "/claim_invalid":
@@ -93,7 +106,11 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 		return r, err
 	}
 	if orderQuestion.MatchString(text) {
-		return s.orders(ctx, c)
+		ref := ""
+		if m := orderReference.FindStringSubmatch(text); m != nil {
+			ref = m[1]
+		}
+		return s.orders(ctx, c, ref)
 	}
 	return kernel.SupportReply{}, nil
 }
@@ -192,7 +209,8 @@ type tickWorker struct {
 }
 
 func (w *tickWorker) Work(ctx context.Context, _ *river.Job[tick]) error {
-	return errors.Join(w.s.refreshCalendars(ctx), w.s.remind(ctx), w.s.digest(ctx))
+	_, err := w.s.pool.Exec(ctx, "DELETE FROM support_speech_cache WHERE updated_at<now()-interval '1 day'")
+	return errors.Join(err, w.s.refreshCalendars(ctx), w.s.remind(ctx), w.s.digest(ctx))
 }
 
 func calendarLock(ctx context.Context, q db.DBTX, id uuid.UUID) error {

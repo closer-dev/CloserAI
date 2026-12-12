@@ -270,6 +270,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	}
 	features.telegram = tgMod.Service
 	supportMod := support.New(pool, p.Jobs, sender{tg: tgMod.Service}, p.LLM)
+	features.support = supportMod
 	supportMod.UploadPolicy = func(ctx context.Context, t uuid.UUID, title, name string, data []byte) (uuid.UUID, error) {
 		doc, err := knowledgeMod.Upload(ctx, t, title, name, data)
 		return doc.ID, err

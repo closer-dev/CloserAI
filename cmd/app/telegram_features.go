@@ -24,6 +24,7 @@ import (
 )
 
 type telegramFeatures struct {
+	support   *support.Service
 	speech    support.Transcriber
 	knowledge *knowledge.Service
 	rag       rag.Service

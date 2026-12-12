@@ -256,6 +256,8 @@ type SupportPolicyCheck struct {
 	Expected     string
 	BeforeAnswer []byte
 	AfterAnswer  []byte
+	State        string
+	UpdatedAt    time.Time
 }
 
 type SupportPolicyDraft struct {
@@ -269,6 +271,15 @@ type SupportSlot struct {
 	CalendarID uuid.UUID
 	StartsAt   time.Time
 	Available  bool
+}
+
+type SupportSpeechCache struct {
+	BotID      uuid.UUID
+	ChatID     int64
+	MessageID  int64
+	Lease      uuid.UUID
+	UpdatedAt  time.Time
+	Transcript pgtype.Text
 }
 
 type SupportStaff struct {

@@ -42,6 +42,7 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	require.NoError(t, db.Migrate(ctx, pool))
 	require.NoError(t, jobs.Migrate(ctx, pool))
 
+	var speechCalls atomic.Int64
 	var spoken atomic.Value
 	spoken.Store("Сколько дней занимает доставка?")
 	var sendCalls atomic.Int64
@@ -61,6 +62,7 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 		case strings.HasSuffix(r.URL.Path, "/getMe"):
 			fmt.Fprint(w, `{"ok":true,"result":{"id":5432198,"username":"closer_test_bot","is_bot":true}}`)
 		case r.URL.Path == "/speech":
+			speechCalls.Add(1)
 			if r.Header.Get("Authorization") != "Bearer test-speech" || r.ParseMultipartForm(1<<20) != nil || r.FormValue("model") != "local-test" {
 				w.WriteHeader(400)
 				return
@@ -195,7 +197,12 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 				if strings.Contains(item.Content, "доставки три дня") {
 					return "Доставка занимает три дня. [1]", nil
 				}
-				if strings.Contains(item.Content, "продлить хранение") && !strings.Contains(item.Content, "согласуется с пунктом") {
+				var query struct{ Question string }
+				_ = json.Unmarshal([]byte(item.Content), &query)
+				if strings.Contains(query.Question, "продлить хранение") {
+					if strings.Contains(item.Content, "согласуется с пунктом") {
+						return "Продление согласуется с пунктом выдачи. [1]", nil
+					}
 					return "NEED_OPERATOR", nil
 				}
 				if strings.Contains(item.Content, "Личный проект Фиалка") {
@@ -410,11 +417,18 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	suite := supportFixture{t: t, pool: pool, bot: bot.ID, owner: owner, operator: operator, other: other, request: request, replies: replies,
 		send: func(id, chat int64, text string) int { return deliver(bot.WebhookSecret, id, chat, text) }, update: 1000}
 	suite.tick = func() error { return platform.Jobs.Enqueue(ctx, supportTick{}, nil) }
-	suite.calendar(deliverJSON)
-	suite.desk()
-	suite.guides()
-	suite.languages(func(value string) { spoken.Store(value) }, deliverJSON)
-	suite.policy(ready)
+	verify := func(name string, run func()) {
+		if !t.Run(name, func(st *testing.T) { suite.t = st; run() }) {
+			t.FailNow()
+		}
+		suite.t = t
+	}
+	verify("waitlist release and private Telegram booking", func() { suite.calendar(deliverJSON) })
+	verify("concurrent slot release and offer expiry", suite.bookingRaces)
+	verify("verified orders handoff reminders and approved knowledge gaps", suite.desk)
+	verify("branch context incident subscriptions and guided diagnostics", suite.guides)
+	verify("voice corrections and bidirectional translation", func() { suite.languages(func(value string) { spoken.Store(value) }, speechCalls.Load, deliverJSON) })
+	verify("policy isolation automatic boundary checks and promotion", func() { suite.policy(ready) })
 	t.Run("return request through Telegram and the operator desk", func(t *testing.T) {
 		update := int64(200)
 		ask := func(chat int64, text string) string {
