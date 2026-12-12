@@ -34,6 +34,10 @@ type Config struct {
 	TelegramBotOwnerEmail string        `env:"TG_BOT_OWNER_EMAIL"`
 	ConversationAutoClose time.Duration `env:"CONVERSATION_AUTO_CLOSE" envDefault:"24h"`
 
+	SpeechURL   string `env:"SPEECH_API_URL"`
+	SpeechKey   string `env:"SPEECH_API_KEY"`
+	SpeechModel string `env:"SPEECH_MODEL" envDefault:"whisper-1"`
+
 	OllamaURL            string `env:"OLLAMA_URL" envDefault:"http://localhost:11434"`
 	LLMChatModel         string `env:"LLM_CHAT_MODEL" envDefault:"qwen2.5:3b-instruct"`
 	LLMChatAPIURL        string `env:"LLM_CHAT_API_URL"`

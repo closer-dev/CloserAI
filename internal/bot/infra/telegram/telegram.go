@@ -91,7 +91,7 @@ func (w *WebhookRegistrar) Register(ctx context.Context, b domain.Bot, token str
 	_, err = api.SetWebhook(ctx, &tgbot.SetWebhookParams{
 		URL:            WebhookURL(w.publicURL, b.ID.String()),
 		SecretToken:    b.WebhookSecret,
-		AllowedUpdates: []string{"message", "inline_query", "guest_message"},
+		AllowedUpdates: []string{"message", "inline_query", "guest_message", "callback_query"},
 	})
 	switch {
 	case errors.Is(err, tgbot.ErrorBadRequest), errors.Is(err, tgbot.ErrorUnauthorized):

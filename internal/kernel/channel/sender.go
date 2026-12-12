@@ -28,6 +28,7 @@ const (
 )
 
 type Action struct {
+	Callback    string
 	Label       string
 	Style       ButtonStyle
 	URL         string

@@ -253,7 +253,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		MaxRunes: cfg.RAGChunkRunes, OverlapRunes: cfg.RAGChunkOverlapRunes,
 	})
 	ragService := rag.New(knowledgeMod, p.LLM, cfg.RAGContextTokens)
-	features := &telegramFeatures{knowledge: knowledgeMod, rag: ragService, bots: botMod.Service}
+	features := &telegramFeatures{speech: support.Transcriber{Endpoint: cfg.SpeechURL, Key: cfg.SpeechKey, Model: cfg.SpeechModel}, knowledge: knowledgeMod, rag: ragService, bots: botMod.Service}
 	var convSvc *convapp.Service
 	tgMod, err := telegram.New(telegram.Deps{
 		Bots:   botDirectory{bots: botMod.Service},
@@ -314,6 +314,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		return nil, nil, err
 	}
 	convSvc = convMod.Service
+	supportMod.Note = convSvc.InternalNote
 
 	tgMod.Routes(r) // /tg/webhook/:botID — публичный, проверка по секрету
 

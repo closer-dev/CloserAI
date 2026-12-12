@@ -121,7 +121,15 @@ func (s *Service) deliverUpdate(ctx context.Context, inbox Inbox, bot domain.Cre
 		if action, _ := msg.PrivateAction(); action != "" {
 			delivery = s.webhookInbox
 		}
-		return delivery.Deliver(ctx, domain.Inbound{TenantID: bot.TenantID, BotID: bot.BotID, BotUsername: bot.Username, Message: msg})
+		err := delivery.Deliver(ctx, domain.Inbound{TenantID: bot.TenantID, BotID: bot.BotID, BotUsername: bot.Username, Message: msg})
+		if err == nil && u.CallbackID != "" {
+			if api, ok := s.api.(interface {
+				Acknowledge(context.Context, string, string) error
+			}); ok {
+				_ = api.Acknowledge(ctx, bot.Token, u.CallbackID)
+			}
+		}
+		return err
 	}
 	if u.Message != nil {
 		msg := *u.Message

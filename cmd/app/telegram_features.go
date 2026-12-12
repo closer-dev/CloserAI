@@ -17,12 +17,14 @@ import (
 	knowledgedomain "closerai/internal/knowledge/domain"
 	"closerai/internal/rag"
 	ragdomain "closerai/internal/rag/domain"
+	"closerai/internal/support"
 	tgapp "closerai/internal/telegram/app"
 	tgdomain "closerai/internal/telegram/domain"
 	"closerai/testdata/manual"
 )
 
 type telegramFeatures struct {
+	speech    support.Transcriber
 	knowledge *knowledge.Service
 	rag       rag.Service
 	bots      *botapp.Service

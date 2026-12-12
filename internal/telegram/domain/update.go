@@ -46,10 +46,11 @@ func (c Credentials) SecretMatches(got string) bool {
 
 // Update — апдейт Telegram. Нас интересуют только сообщения.
 type Update struct {
-	ID      int64
-	Message *Message
-	Inline  *InlineQuery
-	Guest   *InlineQuery
+	CallbackID string
+	ID         int64
+	Message    *Message
+	Inline     *InlineQuery
+	Guest      *InlineQuery
 }
 
 type ChatType string
@@ -64,6 +65,8 @@ type Message struct {
 	Text         string // текст или подпись к медиа
 	Attachment   bool
 	Document     *File
+	Voice        *File
+	VoiceSeconds int
 	ReplyToBotID int64
 	ReplyText    string
 	ThreadID     int64

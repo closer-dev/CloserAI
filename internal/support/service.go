@@ -21,6 +21,7 @@ import (
 )
 
 type Service struct {
+	Note         func(context.Context, uuid.UUID, uuid.UUID, string) error
 	UploadPolicy func(context.Context, uuid.UUID, string, string, []byte) (uuid.UUID, error)
 	PolicyAnswer func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string) (PolicyAnswer, error)
 	PublishFAQ   func(context.Context, uuid.UUID, string, string) (uuid.UUID, error)
@@ -33,6 +34,7 @@ type Service struct {
 
 func New(pool *pgxpool.Pool, queue *jobs.Queue, sender channel.Sender, model llm.Provider) *Service {
 	s := &Service{pool: pool, tx: db.NewTxManager(pool), queue: queue, sender: sender, model: model}
+	jobs.Register(queue, &translationWorker{s: s})
 	jobs.Register(queue, &policyWorker{s: s})
 	jobs.Register(queue, &gapWorker{s: s})
 	jobs.Register(queue, &noticeWorker{s: s})
@@ -51,6 +53,10 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 	}
 	cmd, _, _ := strings.Cut(strings.ToLower(fields[0]), "@")
 	switch cmd {
+	case "/language":
+		return s.language(ctx, c, fields[1:])
+	case "/voice_ok", "/voice_edit", "/voice_cancel":
+		return say("Нет голосового сообщения для подтверждения."), nil
 	case "/orders", "/order":
 		return s.orders(ctx, c)
 	case "/staff_linked":
@@ -81,6 +87,9 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 	}
 	r, err := s.diagnostic(ctx, c, text, cmd, fields[1:])
 	if r.Text != "" || err != nil {
+		return r, err
+	}
+	if r, err := s.naturalWait(ctx, c, text); err != nil || r.Text != "" {
 		return r, err
 	}
 	if orderQuestion.MatchString(text) {
@@ -115,7 +124,7 @@ func (w *noticeWorker) Work(ctx context.Context, job *river.Job[notice]) error {
 		if err != nil {
 			return err
 		}
-		valid, err := s.noticeRelevant(ctx, topic, key)
+		valid, err := s.noticeRelevant(ctx, bot, chat, topic, key)
 		if err != nil {
 			return err
 		}
@@ -124,7 +133,7 @@ func (w *noticeWorker) Work(ctx context.Context, job *river.Job[notice]) error {
 			if err := json.Unmarshal(encoded, &buttons); err != nil {
 				return err
 			}
-			_, err = s.sender.Send(ctx, bot, chat, body, channel.Presentation{Keyboard: buttons})
+			_, err = s.sender.Send(ctx, bot, chat, body, channel.SupportButtons(buttons))
 			if err != nil {
 				return err
 			}
@@ -133,9 +142,21 @@ func (w *noticeWorker) Work(ctx context.Context, job *river.Job[notice]) error {
 		return err
 	})
 }
-func (s *Service) noticeRelevant(ctx context.Context, topic, key string) (bool, error) {
-	if topic == "reminder" {
-		return s.reminderActive(ctx, key)
+func (s *Service) noticeRelevant(ctx context.Context, bot uuid.UUID, chat int64, topic, key string) (bool, error) {
+	if topic == "reminder" || topic == "gap_digest" {
+		var subscribed bool
+		err := s.q(ctx).QueryRow(ctx, "SELECT EXISTS(SELECT FROM support_staff s JOIN users u ON u.id=s.user_id WHERE bot_id=$1 AND chat_id=$2 AND ($3='reminder' OR u.role='owner'))", bot, chat, topic).Scan(&subscribed)
+		if !subscribed || err != nil {
+			return false, err
+		}
+		if topic == "reminder" {
+			return s.reminderActive(ctx, key)
+		}
+	}
+	if topic == "incident" {
+		var ok bool
+		err := s.q(ctx).QueryRow(ctx, "SELECT EXISTS(SELECT FROM support_subscribers s JOIN customers cu ON cu.id=s.customer_id JOIN support_incidents i ON i.id=s.incident_id WHERE i.bot_id=$1 AND cu.tg_user_id=$2 AND i.id=$3)", bot, chat, key).Scan(&ok)
+		return ok, err
 	}
 	if topic != "offer" {
 		return true, nil
@@ -171,7 +192,7 @@ type tickWorker struct {
 }
 
 func (w *tickWorker) Work(ctx context.Context, _ *river.Job[tick]) error {
-	return errors.Join(w.s.refreshCalendars(ctx), w.s.remind(ctx))
+	return errors.Join(w.s.refreshCalendars(ctx), w.s.remind(ctx), w.s.digest(ctx))
 }
 
 func calendarLock(ctx context.Context, q db.DBTX, id uuid.UUID) error {

@@ -14,6 +14,7 @@ CREATE TABLE support_policy_checks (
     UNIQUE(draft_id,question)
 );
 -- +goose Down
-DELETE FROM documents WHERE revision_state<>'active';
+-- Keep originals and archived revisions out of legacy retrieval after downgrade.
+UPDATE documents SET status='failed', published=false, index_retryable=false, error='Архив версии регламента' WHERE revision_state<>'active';
 DROP TABLE support_policy_checks,support_policy_drafts;
 ALTER TABLE documents DROP COLUMN revision_state;

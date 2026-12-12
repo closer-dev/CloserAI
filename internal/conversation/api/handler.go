@@ -141,6 +141,8 @@ func fail(c *gin.Context, err error) {
 		err = httpx.NewError(http.StatusForbidden, err.Error())
 	case errors.Is(err, domain.ErrInvalidText):
 		err = httpx.NewError(http.StatusBadRequest, err.Error())
+	case errors.Is(err, domain.ErrTranslation):
+		err = httpx.NewError(http.StatusServiceUnavailable, domain.ErrTranslation.Error())
 	case errors.Is(err, domain.ErrChatUnavailable):
 		err = httpx.NewError(http.StatusBadGateway, "Telegram не разрешает отправку в этот чат")
 	case errors.As(err, &rate):

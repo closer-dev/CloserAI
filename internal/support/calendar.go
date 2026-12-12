@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -229,4 +231,50 @@ func (s *Service) offerAction(ctx context.Context, c kernel.SupportChat, cmd str
 		return kernel.SupportReply{}, err
 	}
 	return say("Отменено. Текущие записи и ожидание доступны в /wait."), s.matchSlots(ctx, cal)
+}
+
+var waitIntent = regexp.MustCompile(`(?i)(?:лист ожидания|хочу записаться|нужна запись|запишите меня|жду свободное окно)`)
+var numericAfter = regexp.MustCompile(`(?i)(?:после|с)\s+([0-9]{1,2})(?::([0-9]{2}))?(?:\s*(вечера|утра))?(?:\s|[,.!?]|$)`)
+
+func (s *Service) naturalWait(ctx context.Context, c kernel.SupportChat, text string) (kernel.SupportReply, error) {
+	if !waitIntent.MatchString(text) {
+		return kernel.SupportReply{}, nil
+	}
+	lower := strings.ToLower(text)
+	at := ""
+	switch {
+	case strings.Contains(lower, "после шести вечера") || strings.Contains(lower, "с шести вечера"):
+		at = "18:00"
+	default:
+		if m := numericAfter.FindStringSubmatch(text); m != nil {
+			h, _ := strconv.Atoi(m[1])
+			mins, _ := strconv.Atoi(m[2])
+			if strings.EqualFold(m[3], "вечера") && h < 12 {
+				h += 12
+			}
+			if h >= 0 && h < 24 && mins >= 0 && mins < 60 {
+				at = fmt.Sprintf("%02d:%02d", h, mins)
+			}
+		}
+	}
+	if at == "" {
+		return s.waitCommand(ctx, c, "/wait", nil)
+	}
+	cals, err := s.calendars(ctx, c.BotID)
+	if err != nil {
+		return kernel.SupportReply{}, err
+	}
+	if len(cals) == 1 {
+		return s.waitCommand(ctx, c, "/wait", []string{cals[0].Code, at})
+	}
+	if len(cals) == 0 {
+		return s.waitCommand(ctx, c, "/wait", nil)
+	}
+	var rows [][]string
+	var names []string
+	for _, v := range cals {
+		names = append(names, v.Code+" · "+v.Title+" ("+v.Zone+")")
+		rows = append(rows, []string{"/wait " + v.Code + " " + at})
+	}
+	return say("Выберите услугу. Учитываю пожелание с "+at+" по местному времени:\n"+strings.Join(names, "\n"), rows...), nil
 }

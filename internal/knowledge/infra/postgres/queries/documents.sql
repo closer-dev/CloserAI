@@ -73,7 +73,7 @@ ORDER BY r.rrf_score DESC, e.similarity DESC, e.id;
 
 -- name: SetDocumentPublication :execrows
 UPDATE documents SET published = $3, updated_at = now()
-WHERE tenant_id = $1 AND id = $2 AND telegram_bot_id IS NULL;
+WHERE tenant_id = $1 AND id = $2 AND telegram_bot_id IS NULL AND revision_state='active';
 
 -- name: FindTelegramDocument :one
 SELECT id, title, filename, status, error, created_at, updated_at

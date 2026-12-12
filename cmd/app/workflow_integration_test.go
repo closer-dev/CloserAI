@@ -42,6 +42,8 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	require.NoError(t, db.Migrate(ctx, pool))
 	require.NoError(t, jobs.Migrate(ctx, pool))
 
+	var spoken atomic.Value
+	spoken.Store("Сколько дней занимает доставка?")
 	var sendCalls atomic.Int64
 	var messageID atomic.Int64
 
@@ -58,7 +60,34 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 		switch {
 		case strings.HasSuffix(r.URL.Path, "/getMe"):
 			fmt.Fprint(w, `{"ok":true,"result":{"id":5432198,"username":"closer_test_bot","is_bot":true}}`)
+		case r.URL.Path == "/speech":
+			if r.Header.Get("Authorization") != "Bearer test-speech" || r.ParseMultipartForm(1<<20) != nil || r.FormValue("model") != "local-test" {
+				w.WriteHeader(400)
+				return
+			}
+			file, _, err := r.FormFile("file")
+			if err != nil {
+				w.WriteHeader(400)
+				return
+			}
+			defer file.Close()
+			b, _ := io.ReadAll(file)
+			if string(b) != "OggS-fixture" {
+				w.WriteHeader(422)
+				return
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"text": spoken.Load()})
+		case strings.Contains(r.URL.Path, "/file/bot") && strings.HasSuffix(r.URL.Path, "/voice/test.oga"):
+			fmt.Fprint(w, "OggS-fixture")
 		case strings.HasSuffix(r.URL.Path, "/getFile"):
+			var fv struct {
+				ID string `json:"file_id"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&fv)
+			if fv.ID == "voice-test" {
+				fmt.Fprint(w, `{"ok":true,"result":{"file_path":"voice/test.oga","file_size":12}}`)
+				return
+			}
 			fmt.Fprint(w, `{"ok":true,"result":{"file_path":"documents/private.txt","file_size":74}}`)
 		case strings.Contains(r.URL.Path, "/file/bot") && strings.HasSuffix(r.URL.Path, "/documents/private.txt"):
 			fmt.Fprint(w, "Личный проект Фиалка. Код для демонстрации — 91827.")
@@ -128,6 +157,9 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	t.Setenv("DATABASE_URL", database)
 	t.Setenv("JWT_SECRET", "integration-secret-for-token-signing")
 	t.Setenv("ENCRYPTION_KEY", "ZGV2LWVuY3J5cHRpb24ta2V5LTMyLWJ5dGVzLWxvbmc=")
+	t.Setenv("SPEECH_API_URL", telegram.URL+"/speech")
+	t.Setenv("SPEECH_API_KEY", "test-speech")
+	t.Setenv("SPEECH_MODEL", "local-test")
 	t.Setenv("LLM_CHAT_API_URL", "")
 	t.Setenv("LLM_CHAT_API_KEY", "")
 	t.Setenv("OLLAMA_URL", telegram.URL)
@@ -148,6 +180,17 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 			return vectors, nil
 		},
 		ChatFunc: func(_ context.Context, input []llm.Message, _ llm.ChatOptions) (string, error) {
+			if len(input) == 2 && strings.HasPrefix(input[0].Content, "Translate only") {
+				var p struct{ Target, Text string }
+				_ = json.Unmarshal([]byte(input[1].Content), &p)
+				if strings.Contains(p.Text, "сломанный тест") {
+					return "lost identifiers", nil
+				}
+				if p.Target == "русский" {
+					return "Где заказ ⟦0⟧?", nil
+				}
+				return "Ձեր պատվերը ⟦0⟧ արժե ⟦1⟧", nil
+			}
 			for _, item := range input {
 				if strings.Contains(item.Content, "доставки три дня") {
 					return "Доставка занимает три дня. [1]", nil
@@ -367,9 +410,10 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	suite := supportFixture{t: t, pool: pool, bot: bot.ID, owner: owner, operator: operator, other: other, request: request, replies: replies,
 		send: func(id, chat int64, text string) int { return deliver(bot.WebhookSecret, id, chat, text) }, update: 1000}
 	suite.tick = func() error { return platform.Jobs.Enqueue(ctx, supportTick{}, nil) }
-	suite.calendar()
+	suite.calendar(deliverJSON)
 	suite.desk()
 	suite.guides()
+	suite.languages(func(value string) { spoken.Store(value) }, deliverJSON)
 	suite.policy(ready)
 	t.Run("return request through Telegram and the operator desk", func(t *testing.T) {
 		update := int64(200)
@@ -446,9 +490,6 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 		}, 10*time.Second, 50*time.Millisecond)
 	})
 
-	// The last return test may have a pending receipt for the second tap.
-	// Run policy comparisons before that test to keep Telegram events isolated.
-
 }
 
 func nextTelegramEvent[T any](t *testing.T, events <-chan T) T {
@@ -482,6 +523,12 @@ func createWorkflowActor(t *testing.T, pool *pgxpool.Pool, tenant uuid.UUID, rol
 }
 
 type telegramReply struct {
+	Markup struct {
+		Inline [][]struct {
+			Text string `json:"text"`
+			Data string `json:"callback_data"`
+		} `json:"inline_keyboard"`
+	} `json:"reply_markup"`
 	ChatID   int64  `json:"chat_id"`
 	Text     string `json:"text"`
 	ThreadID int64  `json:"message_thread_id"`

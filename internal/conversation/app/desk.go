@@ -144,8 +144,20 @@ func (s *Service) SendOperator(ctx context.Context, actor kernel.Identity, id uu
 		if !mayManage(conv, actor) {
 			return domain.ErrForbidden
 		}
+		out := text
+		if s.support != nil {
+			out, err = s.support.Outgoing(ctx, supportChat(conv), text)
+			if err != nil {
+				return fmt.Errorf("%w: %v", domain.ErrTranslation, err)
+			}
+		}
 		messages, deliveryErr = s.deliver(ctx, conv, kernel.SenderOperator,
-			uuid.NullUUID{UUID: actor.UserID, Valid: true}, text, nil, channel.Presentation{}, &sent)
+			uuid.NullUUID{UUID: actor.UserID, Valid: true}, out, nil, channel.Presentation{}, &sent)
+		if len(messages) > 0 && out != text {
+			if err := s.InternalNote(ctx, conv.TenantID, conv.ID, "Оригинал сообщения специалиста\n"+text); err != nil {
+				return err
+			}
+		}
 		if errors.Is(deliveryErr, ErrPermanent) {
 			return deliveryErr
 		}
@@ -201,4 +213,12 @@ func (s *Service) recordStatus(ctx context.Context, conv domain.Conversation, ne
 		})
 	}
 	return nil
+}
+
+func (s *Service) InternalNote(ctx context.Context, tenant, conv uuid.UUID, text string) error {
+	msg, _, err := s.repo.AddMessage(ctx, tenant, domain.Message{ConversationID: conv, Sender: kernel.SenderSystem, Text: text, CreatedAt: s.now()})
+	if err == nil {
+		s.events.Publish(ctx, messageCreated(tenant, msg))
+	}
+	return err
 }

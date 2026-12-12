@@ -48,7 +48,7 @@ func (f *supportFixture) ask(chat int64, text string) string {
 	require.Equal(f.t, 200, f.send(f.update, chat, text))
 	return f.receive(chat)
 }
-func (f *supportFixture) calendar() {
+func (f *supportFixture) calendar(deliverJSON func(string)) {
 	t := f.t
 	data := `{"title":"Запись к мастеру","zone":"Europe/Moscow"}`
 	f.api(f.other, "PUT", "/calendars/master", data, 404)
@@ -63,11 +63,17 @@ func (f *supportFixture) calendar() {
 	require.Contains(t, f.ask(71, "/wait master 18:00"), "Вы в листе ожидания")
 	require.Contains(t, f.ask(72, "/wait master 18:00"), "Вы в листе ожидания")
 	slot(16, true, 200)
-	require.Contains(t, f.receive(71), "19:00")
+	offer := nextTelegramEvent(t, f.replies)
+	require.Equal(t, int64(71), offer.ChatID)
+	require.Contains(t, offer.Text, "19:00")
+	require.Equal(t, "Забронировать", offer.Markup.Inline[0][0].Text)
+	action := offer.Markup.Inline[0][0].Data
 	var id uuid.UUID
 	require.NoError(t, f.pool.QueryRow(context.Background(), "SELECT id FROM support_offers WHERE state='offered'").Scan(&id))
 	require.Contains(t, f.ask(72, "/book "+id.String()), "не найдено")
-	require.Contains(t, f.ask(71, "/book "+id.String()), "Запись подтверждена")
+	f.update++
+	deliverJSON(fmt.Sprintf(`{"update_id":%d,"callback_query":{"id":"cb-%d","from":{"id":71,"first_name":"test"},"message":{"message_id":8041,"date":1700000000,"chat":{"id":71,"type":"private"}},"data":%q}}`, f.update, f.update, action))
+	require.Contains(t, f.receive(71), "Запись подтверждена")
 	require.Contains(t, f.ask(71, "/book "+id.String()), "Запись подтверждена")
 	slot(16, false, 409)
 	var list []map[string]any
@@ -234,4 +240,43 @@ func (f *supportFixture) guides() {
 	require.Contains(t, summary, "Индикатор питания горит? — нет")
 	require.Contains(t, summary, "замены кабеля заработало? — нет")
 	require.Contains(t, f.api(f.operator, "GET", "/queue", "", 200), "ZX-100")
+}
+
+func (f *supportFixture) languages(speak func(string), deliverJSON func(string)) {
+	t := f.t
+	voice := func(chat int64, seconds int) string {
+		f.update++
+		deliverJSON(fmt.Sprintf(`{"update_id":%d,"message":{"message_id":%d,"date":1700000000,"from":{"id":%d},"chat":{"id":%d,"type":"private"},"voice":{"file_id":"voice-test","file_unique_id":"voice-u","duration":%d,"file_size":12}}}`, f.update, f.update, chat, chat, seconds))
+		return f.receive(chat)
+	}
+	require.Contains(t, voice(92, 8), "два дня")
+	speak("Где мой заказ AB-123?")
+	require.Contains(t, voice(92, 8), "AB-123")
+	require.Contains(t, f.ask(92, "/voice_edit"), "исправленный")
+	require.Contains(t, f.ask(92, "Где мой заказ AB-124?"), "AB-124")
+	require.Contains(t, f.ask(92, "/voice_ok"), "личную ссылку")
+	require.Contains(t, voice(92, 181), "3 минут")
+	require.Contains(t, f.ask(93, "/language hy"), "армянский")
+	require.Contains(t, f.ask(93, "/operator"), "специалиста")
+	// In operator mode the customer's original goes to the desk silently.
+	f.update++
+	require.Equal(t, 200, f.send(f.update, 93, "Որտե՞ղ է պատվեր AB-125?"))
+	var conv string
+	require.Eventually(t, func() bool {
+		return f.pool.QueryRow(context.Background(), `SELECT c.id::text FROM conversations c JOIN customers cu ON cu.id=c.customer_id JOIN messages m ON m.conversation_id=c.id WHERE c.bot_id=$1 AND cu.tg_user_id=93 AND m.text LIKE '%Где заказ AB-125%' AND m.sender='system'`, f.bot).Scan(&conv) == nil
+	}, 12*time.Second, time.Second/10)
+	path := "/api/conversations/" + conv
+	r := f.request("POST", path+"/take", nil, "", "", &f.operator)
+	require.Equal(t, 204, r.Code)
+	r = f.request("POST", path+"/messages", strings.NewReader(`{"text":"Ваш заказ AB-125 стоит 1500 ₽"}`), "application/json", "", &f.operator)
+	require.Equal(t, 201, r.Code, r.Body.String())
+	got := f.receive(93)
+	require.Contains(t, got, "Ձեր պատվերը")
+	require.Contains(t, got, "AB-125")
+	require.Contains(t, got, "1500 ₽")
+	detail := f.request("GET", path, nil, "", "", &f.operator).Body.String()
+	require.Contains(t, detail, "Որտե՞ղ է")
+	require.Contains(t, detail, "Ваш заказ AB-125 стоит 1500 ₽")
+	r = f.request("POST", path+"/messages", strings.NewReader(`{"text":"сломанный тест AB-125"}`), "application/json", "", &f.operator)
+	require.Equal(t, 503, r.Code)
 }

@@ -158,7 +158,9 @@ func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, te
 					if action.Style != "" {
 						button["style"] = string(action.Style)
 					}
-					if action.InlineQuery != nil {
+					if action.Callback != "" {
+						button["callback_data"] = action.Callback
+					} else if action.InlineQuery != nil {
 						button["switch_inline_query"] = *action.InlineQuery
 					} else {
 						button["url"] = action.URL
@@ -228,7 +230,7 @@ func (c *Client) GetUpdates(ctx context.Context, token string, offset int64, wai
 	err := c.call(ctx, token, "getUpdates", map[string]any{
 		"offset":          offset,
 		"timeout":         int(wait.Seconds()),
-		"allowed_updates": []string{"message", "inline_query", "guest_message"},
+		"allowed_updates": []string{"message", "inline_query", "guest_message", "callback_query"},
 	}, &raw, wait+requestTimeout)
 	if err != nil {
 		return nil, err
@@ -257,6 +259,16 @@ func (c *Client) DeleteWebhook(ctx context.Context, token string) error {
 // ToDomain переводит апдейт Bot API в доменный.
 func ToDomain(u *models.Update) domain.Update {
 	out := domain.Update{ID: u.ID}
+	if q := u.CallbackQuery; q != nil && !q.From.IsBot && u.ID >= 0 {
+		m := q.Message.Message
+		cmd, _, ok := channel.SupportCallback(q.Data)
+		if ok && m != nil && m.Chat.Type == "private" && m.Chat.ID == q.From.ID && q.From.ID > 0 {
+			out.CallbackID = q.ID
+			out.Message = &domain.Message{ID: -u.ID - 1, ChatID: m.Chat.ID, ChatType: domain.ChatPrivate,
+				From: &domain.User{ID: q.From.ID, Username: q.From.Username, FirstName: q.From.FirstName, LastName: q.From.LastName}, Text: cmd}
+			return out
+		}
+	}
 	if q := u.InlineQuery; q != nil && !q.From.IsBot {
 		out.Inline = &domain.InlineQuery{ID: q.ID, Text: q.Query}
 	}
@@ -283,6 +295,10 @@ func ToDomain(u *models.Update) domain.Update {
 	}
 	if m.IsTopicMessage {
 		dm.ThreadID = int64(m.MessageThreadID)
+	}
+	if voice := m.Voice; voice != nil {
+		dm.Voice = &domain.File{ID: voice.FileID, Name: "voice.ogg", Size: voice.FileSize}
+		dm.VoiceSeconds = voice.Duration
 	}
 	if doc := m.Document; doc != nil {
 		dm.Document = &domain.File{ID: doc.FileID, Name: doc.FileName, Size: doc.FileSize}
@@ -334,4 +350,8 @@ func (c *Client) SetupSupportProfile(ctx context.Context, token string) error {
 		}
 	}
 	return nil
+}
+
+func (c *Client) Acknowledge(ctx context.Context, token, id string) error {
+	return c.call(ctx, token, "answerCallbackQuery", map[string]any{"callback_query_id": id}, nil, requestTimeout)
 }

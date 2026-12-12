@@ -86,6 +86,26 @@ func (i inbox) Deliver(ctx context.Context, m tgdomain.Inbound) error {
 		TgMessageID: m.Message.ID,
 		SentAt:      m.Message.Date,
 	}
+	if voice := m.Message.Voice; voice != nil {
+		in.Spoken = true
+		in.Attachment = false
+		in.Text = "[Голосовое сообщение]"
+		switch {
+		case i.features.speech.Endpoint == "":
+			in.VoiceProblem = "Распознавание пока не подключено. Напишите вопрос текстом."
+		case voice.Size > 8<<20 || m.Message.VoiceSeconds > 180:
+			in.VoiceProblem = "Пришлите голосовое до 3 минут и 8 МБ или напишите текстом."
+		default:
+			audio, err := i.features.telegram.Download(ctx, m.BotID, voice.ID, 8<<20)
+			if err == nil {
+				in.Text, err = i.features.speech.Transcribe(ctx, audio)
+			}
+			if err != nil {
+				in.Text = "[Голосовое сообщение]"
+				in.VoiceProblem = "Не удалось разобрать голосовое. Пришлите его снова или напишите текстом."
+			}
+		}
+	}
 	if f := m.Message.From; f != nil {
 		in.Customer = convapp.CustomerProfile{
 			TgUserID: f.ID, Username: f.Username, FirstName: f.FirstName, LastName: f.LastName,

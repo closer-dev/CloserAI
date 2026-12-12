@@ -15,6 +15,7 @@ import (
 )
 
 var (
+	ErrTranslation = errors.New("перевод недоступен, сообщение не отправлено")
 	ErrNotFound    = errors.New("conversation: not found")
 	ErrConflict    = errors.New("диалог уже взят или сменил статус")
 	ErrForbidden   = errors.New("диалог ведёт другой сотрудник")

@@ -123,6 +123,21 @@ type ReturnRequest struct {
 	Reason         string
 }
 
+type SupportBranch struct {
+	ID      uuid.UUID
+	BotID   uuid.UUID
+	Code    string
+	Title   string
+	Address string
+	Hours   string
+}
+
+type SupportBranchChoice struct {
+	ConversationID uuid.UUID
+	BranchID       uuid.NullUUID
+	Pending        string
+}
+
 type SupportCalendar struct {
 	ID    uuid.UUID
 	BotID uuid.UUID
@@ -144,6 +159,15 @@ type SupportDeskSetting struct {
 	RemindMinutes int32
 }
 
+type SupportDiagnosis struct {
+	ConversationID uuid.UUID
+	Title          string
+	Definition     []byte
+	Step           string
+	Model          string
+	History        []string
+}
+
 type SupportGap struct {
 	ID        int64
 	BotID     uuid.UUID
@@ -162,12 +186,37 @@ type SupportGapTopic struct {
 	ApprovedAnswer pgtype.Text
 }
 
+type SupportGuide struct {
+	ID         uuid.UUID
+	BotID      uuid.UUID
+	Code       string
+	Title      string
+	Keywords   []string
+	Definition []byte
+}
+
 type SupportHandoff struct {
 	ConversationID uuid.UUID
 	StartedAt      time.Time
 	DueAt          time.Time
 	Question       string
 	Note           string
+}
+
+type SupportIncident struct {
+	ID         uuid.UUID
+	BotID      uuid.UUID
+	Title      string
+	Details    string
+	Keywords   []string
+	NextUpdate time.Time
+	Resolution pgtype.Text
+	CreatedAt  time.Time
+}
+
+type SupportLanguage struct {
+	ConversationID uuid.UUID
+	Language       string
 }
 
 type SupportNotice struct {
@@ -226,6 +275,23 @@ type SupportStaff struct {
 	BotID  uuid.UUID
 	UserID uuid.UUID
 	ChatID int64
+}
+
+type SupportSubscriber struct {
+	IncidentID uuid.UUID
+	CustomerID uuid.UUID
+}
+
+type SupportTranslation struct {
+	MessageID  int64
+	Language   string
+	Translated pgtype.Text
+}
+
+type SupportVoiceDraft struct {
+	ConversationID uuid.UUID
+	Transcript     string
+	Editing        bool
 }
 
 type SupportWaiter struct {

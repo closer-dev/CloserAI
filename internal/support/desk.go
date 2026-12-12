@@ -123,3 +123,36 @@ func (w *gapWorker) Work(ctx context.Context, job *river.Job[gapJob]) error {
 		return err
 	})
 }
+
+// Owner digests contain aggregate topics only and are sent once per UTC day
+// to an explicitly linked owner account.
+func (s *Service) digest(ctx context.Context) error {
+	return s.tx.Do(ctx, func(ctx context.Context) error {
+		rows, err := s.q(ctx).Query(ctx, `WITH counts AS (
+		  SELECT t.bot_id,t.id,t.title,count(*) AS n FROM support_gap_topics t JOIN support_gaps g ON g.topic_id=t.id
+		  WHERE t.document_id IS NULL AND g.created_at>=now()-interval '7 days' GROUP BY t.id
+		),ranked AS (SELECT *,row_number() OVER(PARTITION BY bot_id ORDER BY n DESC,id) AS rank FROM counts),
+		report AS (SELECT bot_id,string_agg(left(title,160)||' — '||n::text,E'\n' ORDER BY rank) AS body FROM ranked WHERE rank<=5 GROUP BY bot_id)
+		SELECT r.bot_id,staff.chat_id,r.body,(now() AT TIME ZONE 'UTC')::date::text
+		FROM report r JOIN support_staff staff ON staff.bot_id=r.bot_id JOIN users u ON u.id=staff.user_id AND u.role='owner'
+		WHERE NOT EXISTS(SELECT FROM support_notices n WHERE n.topic='gap_digest' AND n.bot_id=r.bot_id AND n.chat_id=staff.chat_id AND n.event_key=(now() AT TIME ZONE 'UTC')::date::text) LIMIT 100`)
+		if err != nil {
+			return err
+		}
+		type report struct {
+			Bot        uuid.UUID
+			Chat       int64
+			Body, Date string
+		}
+		items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[report])
+		if err != nil {
+			return err
+		}
+		for _, r := range items {
+			if err := s.notify(ctx, r.Bot, r.Chat, "gap_digest", r.Date, "Вопросы без ответа за 7 дней\n"+r.Body+"\nУтвердите правило в отчёте по пробелам, чтобы бот мог отвечать на эту тему.", nil); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

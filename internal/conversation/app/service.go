@@ -73,6 +73,9 @@ type BotProfile interface {
 }
 
 type Support interface {
+	Voice(context.Context, kernel.SupportChat, string, bool, string) (string, kernel.SupportReply, error)
+	IncomingLanguage(context.Context, kernel.SupportChat, int64, string) error
+	Outgoing(context.Context, kernel.SupportChat, string) (string, error)
 	Claim(context.Context, kernel.SupportChat, string) (string, error)
 	Status(context.Context, kernel.SupportChat, kernel.ConversationStatus, string) error
 	Gap(context.Context, kernel.SupportChat, int64, string, string) error
@@ -131,14 +134,16 @@ type CustomerProfile struct {
 
 // Incoming — текстовое сообщение клиента боту (в личном чате).
 type Incoming struct {
-	TenantID    uuid.UUID
-	BotID       uuid.UUID
-	Customer    CustomerProfile
-	Text        string
-	Attachment  bool
-	ChatID      int64
-	TgMessageID int64
-	SentAt      time.Time // zero — сейчас
+	Spoken       bool
+	VoiceProblem string
+	TenantID     uuid.UUID
+	BotID        uuid.UUID
+	Customer     CustomerProfile
+	Text         string
+	Attachment   bool
+	ChatID       int64
+	TgMessageID  int64
+	SentAt       time.Time // zero — сейчас
 }
 
 // HandleIncoming сохраняет сообщение клиента в его открытый диалог (создавая
@@ -158,7 +163,7 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 	}
 
 	return s.tx.Do(ctx, func(ctx context.Context) error {
-		if in.ChatID != 0 && in.TgMessageID > 0 {
+		if in.ChatID != 0 && in.TgMessageID != 0 {
 			added, err := s.repo.ReceiveTelegram(ctx, in.TenantID, in.BotID, in.ChatID, in.TgMessageID)
 			if err != nil || !added {
 				return err
@@ -178,8 +183,21 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 		if err != nil {
 			return err
 		}
-		if s.support != nil {
+		lastPrompt, err := s.repo.CurrentReturnPrompt(ctx, conv)
+		if err != nil {
+			return err
+		}
+		late := in.TgMessageID > 0 && in.TgMessageID < lastPrompt.TelegramID
+		var voiceReply kernel.SupportReply
+		if late && strings.HasPrefix(text, "/start") && strings.Contains(text, "claim_") {
+			text = "[Ссылка привязки]"
+		}
+		if s.support != nil && !late {
 			text, err = s.support.Claim(ctx, supportChat(conv), text)
+			if err != nil {
+				return err
+			}
+			text, voiceReply, err = s.support.Voice(ctx, supportChat(conv), text, in.Spoken, in.VoiceProblem)
 			if err != nil {
 				return err
 			}
@@ -196,30 +214,33 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 			return err
 		}
 		s.events.Publish(ctx, messageCreated(in.TenantID, msg))
-		lastPrompt, err := s.repo.CurrentReturnPrompt(ctx, conv)
-		if err != nil {
-			return err
-		}
-		if msg.TgMessageID > 0 && msg.TgMessageID < lastPrompt.TelegramID {
-			// A delayed webhook must not overwrite a later choice in this form.
+		if late {
 			return nil
-		}
-		prepared, err := s.prepareReturn(ctx, conv, msg, lastPrompt)
-		if err != nil {
-			return err
-		}
-		if !prepared && s.support != nil && !msg.Attachment {
-			reply, err := s.support.Handle(ctx, supportChat(conv), msg.Text)
+		} // Keep the message in the desk without replaying a stale action.
+		prepared := false
+		if voiceReply.Text == "" {
+			prepared, err = s.prepareReturn(ctx, conv, msg, lastPrompt)
 			if err != nil {
 				return err
+			}
+		}
+		if !prepared && s.support != nil && !msg.Attachment {
+			reply := voiceReply
+			if reply.Text == "" {
+				if err := s.support.IncomingLanguage(ctx, supportChat(conv), msg.ID, msg.Text); err != nil {
+					return err
+				}
+				reply, err = s.support.Handle(ctx, supportChat(conv), msg.Text)
+				if err != nil {
+					return err
+				}
 			}
 			if reply.Text != "" {
 				buttons, err := json.Marshal(reply.Buttons)
 				if err != nil {
 					return err
 				}
-				err = s.repo.SaveReturnPrompt(ctx, conv, domain.ReturnPrompt{MessageID: msg.ID, Body: reply.Text, Keyboard: "support:" + string(buttons)})
-				if err != nil {
+				if err := s.repo.SaveReturnPrompt(ctx, conv, domain.ReturnPrompt{MessageID: msg.ID, Body: reply.Text, Keyboard: "support:" + string(buttons)}); err != nil {
 					return err
 				}
 				if reply.Handoff && conv.BotReplies() {
@@ -330,7 +351,7 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 					return err
 				}
 				if len(buttons) > 0 {
-					presentation.Keyboard = buttons
+					presentation = channel.SupportButtons(buttons)
 				}
 			}
 		case command != "":
