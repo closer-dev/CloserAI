@@ -7,6 +7,9 @@ import os
 import subprocess
 import sys
 import threading
+import time
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +20,7 @@ MAX_BODY = MAX_FILE + (64 << 10)
 MAX_SECONDS = 180
 MODEL = "vosk-model-small-ru-0.22"
 SAMPLE_RATE = 16000
+OLLAMA = "http://127.0.0.1:11438"
 
 
 def transcribe(assets, audio):
@@ -61,7 +65,63 @@ class SpeechHandler(BaseHTTPRequestHandler):
         super().setup()
         self.connection.settimeout(15)
 
+    def do_HEAD(self):
+        if self.path != "/":
+            return self.send_error(404)
+        try:
+            with urlopen(Request(OLLAMA, method="HEAD"), timeout=3) as upstream:
+                self.send_response(upstream.status)
+                self.end_headers()
+        except OSError:
+            self.send_error(503)
+
+    def embed(self):
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+        except ValueError:
+            return self.send_error(400)
+        if not 0 < size <= 8 << 20:
+            return self.send_error(413)
+        data = self.rfile.read(size)
+        if not self.server.slot.acquire(timeout=55):
+            return self.send_error(503)
+        try:
+            request = Request(OLLAMA + "/api/embed", data=data, headers={"Content-Type": "application/json"})
+            with urlopen(request, timeout=120) as upstream:
+                body = upstream.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        except HTTPError as err:
+            self.send_error(err.code)
+        except OSError:
+            self.send_error(503)
+        finally:
+            self.server.slot.release()
+
+    def release_embedding_model(self):
+        def loaded():
+            with urlopen(OLLAMA + "/api/ps", timeout=3) as response:
+                return [m["name"] for m in json.load(response)["models"]]
+        for name in loaded():
+            if name.split(":")[0] != self.server.embed_model.split(":")[0]:
+                continue
+            req = Request(OLLAMA + "/api/generate", data=json.dumps({"model": name, "keep_alive": 0}).encode(),
+                          headers={"Content-Type": "application/json"})
+            with urlopen(req, timeout=5) as response:
+                response.read()
+            for _ in range(25):
+                if name not in loaded():
+                    break
+                time.sleep(.1)
+            else:
+                raise TimeoutError("embedding model still in memory")
+
     def do_POST(self):
+        if self.path == "/api/embed":
+            return self.embed()
         if self.path != "/transcribe":
             return self.send_error(404)
         if not hmac.compare_digest(self.headers.get("Authorization", ""), self.server.authorization):
@@ -89,6 +149,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
                 return self.send_error(400)
             if not audio.startswith(b"OggS") or len(audio) > MAX_FILE:
                 return self.send_error(415)
+            self.release_embedding_model()
             # The worker exits after each recording to release memory for BGE-M3.
             child = subprocess.run(
                 [sys.executable, __file__, "decode", str(self.server.assets)], input=audio,
@@ -103,7 +164,7 @@ class SpeechHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        except (KeyError, ValueError, TimeoutError, subprocess.SubprocessError):
+        except (KeyError, ValueError, OSError, subprocess.SubprocessError):
             self.send_error(422)
         finally:
             self.server.slot.release()
@@ -111,11 +172,16 @@ class SpeechHandler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     if sys.argv[1] == "decode":
+        # The disposable decoder is preferable to the bot or database if the host runs out of memory.
+        oom_score = Path("/proc/self/oom_score_adj")
+        if oom_score.exists():
+            oom_score.write_text("1000")
         print(transcribe(Path(sys.argv[2]), sys.stdin.buffer.read(MAX_FILE + 1)))
     else:
         assets = Path(sys.argv[1]).resolve(strict=True)
         server = ThreadingHTTPServer(("127.0.0.1", 11439), SpeechHandler)
         server.authorization = "Bearer " + (assets / "endpoint.key").read_text().strip()
         server.assets = assets
+        server.embed_model = sys.argv[2] if len(sys.argv) > 2 else "bge-m3-campus"
         server.slot = threading.BoundedSemaphore(1)
         server.serve_forever()

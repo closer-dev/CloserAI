@@ -87,7 +87,8 @@ def run_services(root, runtime, app, settings):
     try:
         while not stop.is_set():
             if settings.get("speech_assets") and not running("speech") and not speech_listening():
-                start("speech", [sys.executable, str(runtime / "speech.py"), settings["speech_assets"]])
+                start("speech", [sys.executable, str(runtime / "speech.py"), settings["speech_assets"],
+                                 settings["environment"]["LLM_EMBED_MODEL"]])
             if not running("ollama"):
                 start("ollama", ["nice", "-n", "5", "/usr/local/bin/ollama", "serve"], env={
                     **os.environ, "OLLAMA_HOST": OLLAMA_ADDR, "OLLAMA_MODELS": str(runtime / "models"),
@@ -107,7 +108,7 @@ def run_services(root, runtime, app, settings):
                     (runtime / "https-url").write_text(gateway.https_origin + "\n")
             if gateway.https_origin and not running("app"):
                 env = {**settings["environment"], "PUBLIC_URL": gateway.https_origin,
-                       "HTTP_ADDR": APP_ADDR, "OLLAMA_URL": "http://" + OLLAMA_ADDR}
+                       "HTTP_ADDR": APP_ADDR, "OLLAMA_URL": "http://127.0.0.1:11439" if settings.get("speech_assets") else "http://" + OLLAMA_ADDR}
                 process = start("app", [str(app)], env=env, cwd=settings["cwd"])
                 temp = root / "production.pid.new"
                 temp.write_text(str(process.pid) + "\n")
