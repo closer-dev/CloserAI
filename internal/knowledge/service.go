@@ -120,7 +120,7 @@ func (s *Service) Search(ctx context.Context, tenant uuid.UUID, scope kernel.Kno
 	}
 	rows, err := s.queries(ctx).SearchChunks(ctx, sqlcgen.SearchChunksParams{
 		TenantID: tenant, Question: question, QueryEmbedding: pgvector.NewVector(vector), EmbedModel: s.modelName,
-		Access: access, BotID: uuid.NullUUID{UUID: scope.BotID, Valid: scope.BotID != uuid.Nil}, UserID: scope.TelegramUser,
+		PreviewDocument: uuid.NullUUID{UUID: scope.PreviewDocument, Valid: scope.PreviewDocument != uuid.Nil}, Access: access, BotID: uuid.NullUUID{UUID: scope.BotID, Valid: scope.BotID != uuid.Nil}, UserID: scope.TelegramUser,
 	})
 	if err != nil {
 		return nil, err

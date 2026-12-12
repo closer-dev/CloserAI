@@ -21,15 +21,20 @@ import (
 )
 
 type Service struct {
-	pool   *pgxpool.Pool
-	tx     *db.TxManager
-	queue  *jobs.Queue
-	sender channel.Sender
-	model  llm.Provider
+	UploadPolicy func(context.Context, uuid.UUID, string, string, []byte) (uuid.UUID, error)
+	PolicyAnswer func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string) (PolicyAnswer, error)
+	PublishFAQ   func(context.Context, uuid.UUID, string, string) (uuid.UUID, error)
+	pool         *pgxpool.Pool
+	tx           *db.TxManager
+	queue        *jobs.Queue
+	sender       channel.Sender
+	model        llm.Provider
 }
 
 func New(pool *pgxpool.Pool, queue *jobs.Queue, sender channel.Sender, model llm.Provider) *Service {
 	s := &Service{pool: pool, tx: db.NewTxManager(pool), queue: queue, sender: sender, model: model}
+	jobs.Register(queue, &policyWorker{s: s})
+	jobs.Register(queue, &gapWorker{s: s})
 	jobs.Register(queue, &noticeWorker{s: s})
 	jobs.Register(queue, &tickWorker{s: s})
 	queue.AddPeriodic(river.NewPeriodicJob(river.PeriodicInterval(time.Minute), func() (river.JobArgs, *river.InsertOpts) { return tick{}, nil }, &river.PeriodicJobOpts{RunOnStart: true}))
@@ -46,8 +51,40 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 	}
 	cmd, _, _ := strings.Cut(strings.ToLower(fields[0]), "@")
 	switch cmd {
+	case "/orders", "/order":
+		return s.orders(ctx, c)
+	case "/staff_linked":
+		return say("Напоминания об очереди подключены."), nil
+	case "/claim_invalid":
+		return say("Ссылка недействительна или уже использована."), nil
 	case "/wait", "/book", "/decline", "/unwait", "/unbook":
 		return s.waitCommand(ctx, c, cmd, fields[1:])
+	}
+	// Explicit bookings and subscriptions remain accessible during an operator handoff.
+	if cmd == "/watch" || cmd == "/unwatch" || cmd == "/incidents" {
+		return s.incident(ctx, c, text, cmd, fields[1:])
+	}
+	if c.Status != kernel.StatusBot {
+		return kernel.SupportReply{}, nil
+	}
+	if !strings.HasPrefix(cmd, "/") || cmd == "/branch" {
+		r, err := s.branch(ctx, c, text, cmd, fields[1:])
+		if r.Text != "" || err != nil {
+			return r, err
+		}
+	}
+	if !strings.HasPrefix(cmd, "/") {
+		r, err := s.incident(ctx, c, text, cmd, fields[1:])
+		if r.Text != "" || err != nil {
+			return r, err
+		}
+	}
+	r, err := s.diagnostic(ctx, c, text, cmd, fields[1:])
+	if r.Text != "" || err != nil {
+		return r, err
+	}
+	if orderQuestion.MatchString(text) {
+		return s.orders(ctx, c)
 	}
 	return kernel.SupportReply{}, nil
 }
@@ -97,6 +134,9 @@ func (w *noticeWorker) Work(ctx context.Context, job *river.Job[notice]) error {
 	})
 }
 func (s *Service) noticeRelevant(ctx context.Context, topic, key string) (bool, error) {
+	if topic == "reminder" {
+		return s.reminderActive(ctx, key)
+	}
 	if topic != "offer" {
 		return true, nil
 	}
@@ -131,7 +171,7 @@ type tickWorker struct {
 }
 
 func (w *tickWorker) Work(ctx context.Context, _ *river.Job[tick]) error {
-	return w.s.refreshCalendars(ctx)
+	return errors.Join(w.s.refreshCalendars(ctx), w.s.remind(ctx))
 }
 
 func calendarLock(ctx context.Context, q db.DBTX, id uuid.UUID) error {

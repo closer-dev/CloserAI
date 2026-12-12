@@ -207,7 +207,7 @@ SELECT c.id, d.title,
 FROM chunks c
 JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
 CROSS JOIN query
-WHERE c.tenant_id = $1 AND d.telegram_bot_id IS NULL AND d.published AND d.status = 'ready'
+WHERE c.tenant_id = $1 AND d.telegram_bot_id IS NULL AND d.published AND d.revision_state='active' AND d.status = 'ready'
   AND c.tsv @@ query.terms
 ORDER BY ts_rank_cd(c.tsv, query.terms) DESC, c.id LIMIT 3
 `
@@ -308,7 +308,7 @@ func (q *Queries) FinishIndexing(ctx context.Context, arg FinishIndexingParams) 
 const listDocuments = `-- name: ListDocuments :many
 SELECT d.id, d.title, d.filename, d.status, d.error, d.created_at, d.updated_at, d.published, d.index_retryable,
        (SELECT count(*) FROM chunks c WHERE c.document_id = d.id AND c.tenant_id = d.tenant_id)::bigint AS chunks
-FROM documents d WHERE d.tenant_id = $1 AND d.telegram_bot_id IS NULL ORDER BY d.created_at DESC, d.id
+FROM documents d WHERE d.tenant_id = $1 AND d.telegram_bot_id IS NULL AND d.revision_state='active' ORDER BY d.created_at DESC, d.id
 `
 
 type ListDocumentsRow struct {
@@ -435,21 +435,24 @@ WITH eligible AS MATERIALIZED (
            (1 - (c.embedding <=> $1::vector))::double precision AS similarity
     FROM chunks c
     JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
-    WHERE c.tenant_id = $2 AND d.status = 'ready' AND d.embed_model = $3
-      AND CASE $4::text
+    WHERE c.tenant_id = $2 AND (
+        (d.revision_state='active' AND NOT EXISTS (SELECT FROM support_policy_drafts rev WHERE rev.id=$3::uuid AND rev.base_id=d.id))
+        OR (d.revision_state='draft' AND d.id=$3::uuid)
+      ) AND d.status = 'ready' AND d.embed_model = $4
+      AND CASE $5::text
           WHEN 'team' THEN d.telegram_bot_id IS NULL
           WHEN 'published' THEN d.telegram_bot_id IS NULL AND d.published
-          WHEN 'personal' THEN d.telegram_bot_id = $5::uuid
-                               AND d.telegram_user_id = $6::bigint
+          WHEN 'personal' THEN d.telegram_bot_id = $6::uuid
+                               AND d.telegram_user_id = $7::bigint
           ELSE FALSE
       END
 ), vector_top AS (
     SELECT id, row_number() OVER (ORDER BY similarity DESC, id) AS position
     FROM eligible ORDER BY similarity DESC, id LIMIT 5
 ), keyword_top AS (
-    SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $7)) DESC, id) AS position
-    FROM eligible WHERE tsv @@ websearch_to_tsquery('russian', $7)
-    ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $7)) DESC, id LIMIT 5
+    SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $8)) DESC, id) AS position
+    FROM eligible WHERE tsv @@ websearch_to_tsquery('russian', $8)
+    ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $8)) DESC, id LIMIT 5
 ), contributions AS (
     SELECT id, 1.0/(60+position) AS score FROM vector_top
     UNION ALL SELECT id, 1.0/(60+position) AS score FROM keyword_top
@@ -462,13 +465,14 @@ ORDER BY r.rrf_score DESC, e.similarity DESC, e.id
 `
 
 type SearchChunksParams struct {
-	QueryEmbedding pgvector.Vector
-	TenantID       uuid.UUID
-	EmbedModel     string
-	Access         string
-	BotID          uuid.NullUUID
-	UserID         int64
-	Question       string
+	QueryEmbedding  pgvector.Vector
+	TenantID        uuid.UUID
+	PreviewDocument uuid.NullUUID
+	EmbedModel      string
+	Access          string
+	BotID           uuid.NullUUID
+	UserID          int64
+	Question        string
 }
 
 type SearchChunksRow struct {
@@ -486,6 +490,7 @@ func (q *Queries) SearchChunks(ctx context.Context, arg SearchChunksParams) ([]S
 	rows, err := q.db.Query(ctx, searchChunks,
 		arg.QueryEmbedding,
 		arg.TenantID,
+		arg.PreviewDocument,
 		arg.EmbedModel,
 		arg.Access,
 		arg.BotID,

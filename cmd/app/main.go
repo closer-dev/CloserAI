@@ -270,6 +270,35 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	}
 	features.telegram = tgMod.Service
 	supportMod := support.New(pool, p.Jobs, sender{tg: tgMod.Service}, p.LLM)
+	supportMod.UploadPolicy = func(ctx context.Context, t uuid.UUID, title, name string, data []byte) (uuid.UUID, error) {
+		doc, err := knowledgeMod.Upload(ctx, t, title, name, data)
+		return doc.ID, err
+	}
+	supportMod.PolicyAnswer = func(ctx context.Context, bot, tenant, doc uuid.UUID, question string) (support.PolicyAnswer, error) {
+		b, err := botMod.Service.Get(ctx, tenant, bot)
+		if err != nil {
+			return support.PolicyAnswer{}, err
+		}
+		r, err := ragService.Answer(ctx, rag.Request{TenantID: tenant, Scope: kernel.KnowledgeScope{PreviewDocument: doc}, SystemPrompt: b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold), Question: question})
+		if err != nil {
+			return support.PolicyAnswer{}, err
+		}
+		if r.FailureStage != "" {
+			return support.PolicyAnswer{}, errors.New("модель временно недоступна")
+		}
+		a := support.PolicyAnswer{Text: r.Text, Handoff: r.Handoff}
+		for _, src := range r.Sources {
+			a.Documents = append(a.Documents, src.DocumentID)
+		}
+		if r.Usage != nil {
+			a.Tokens = r.Usage.Total
+		}
+		return a, nil
+	}
+	supportMod.PublishFAQ = func(ctx context.Context, tenant uuid.UUID, title, text string) (uuid.UUID, error) {
+		doc, err := knowledgeMod.Upload(ctx, tenant, title, "approved-faq.md", []byte(text))
+		return doc.ID, err
+	}
 	convMod, err := conversation.New(conversation.Deps{
 		Pool:    pool,
 		Tx:      p.Tx,

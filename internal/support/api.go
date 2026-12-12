@@ -38,6 +38,11 @@ func (s *Service) Routes(r gin.IRouter, identity func(*gin.Context) kernel.Ident
 		c.Next()
 	})
 
+	s.deskRoutes(g, identity, owner)
+	s.policyRoutes(g, owner)
+	s.incidentRoutes(g, owner)
+	s.branchRoutes(g, owner)
+	s.guideRoutes(g, owner)
 	g.GET("/calendars", func(c *gin.Context) { items, err := s.calendars(c.Request.Context(), botID(c)); reply(c, items, err) })
 	g.PUT("/calendars/:code", owner, s.putCalendar)
 	g.PUT("/calendars/:code/slots", owner, s.putSlot)

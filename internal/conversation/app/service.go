@@ -73,6 +73,9 @@ type BotProfile interface {
 }
 
 type Support interface {
+	Claim(context.Context, kernel.SupportChat, string) (string, error)
+	Status(context.Context, kernel.SupportChat, kernel.ConversationStatus, string) error
+	Gap(context.Context, kernel.SupportChat, int64, string, string) error
 	Handle(context.Context, kernel.SupportChat, string) (kernel.SupportReply, error)
 }
 
@@ -174,6 +177,12 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 		conv, err := s.repo.OpenConversation(ctx, in.TenantID, in.BotID, cust.ID)
 		if err != nil {
 			return err
+		}
+		if s.support != nil {
+			text, err = s.support.Claim(ctx, supportChat(conv), text)
+			if err != nil {
+				return err
+			}
 		}
 		msg, added, err := s.repo.AddMessage(ctx, in.TenantID, domain.Message{
 			ConversationID: conv.ID,
@@ -333,6 +342,11 @@ func (s *Service) Reply(ctx context.Context, t ReplyTask) error {
 			presentation = s.keyboard(status, response.showTopics)
 			presentation.Sections = response.sections
 		case answer.Handoff:
+			if s.support != nil {
+				if err := s.support.Gap(ctx, supportChat(current), question.ID, question.Text, answer.Reason); err != nil {
+					return err
+				}
+			}
 			response.text += "\n\n" + reference(current)
 			response.nextStatus = kernel.StatusWaitingOperator
 			response.statusNote = "Диалог передан специалисту."

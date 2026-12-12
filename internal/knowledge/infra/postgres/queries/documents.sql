@@ -6,7 +6,7 @@ RETURNING id, title, filename, status, error, created_at, updated_at;
 -- name: ListDocuments :many
 SELECT d.id, d.title, d.filename, d.status, d.error, d.created_at, d.updated_at, d.published, d.index_retryable,
        (SELECT count(*) FROM chunks c WHERE c.document_id = d.id AND c.tenant_id = d.tenant_id)::bigint AS chunks
-FROM documents d WHERE d.tenant_id = $1 AND d.telegram_bot_id IS NULL ORDER BY d.created_at DESC, d.id;
+FROM documents d WHERE d.tenant_id = $1 AND d.telegram_bot_id IS NULL AND d.revision_state='active' ORDER BY d.created_at DESC, d.id;
 
 -- name: RetryDocument :execrows
 UPDATE documents SET status = 'pending', error = NULL, index_retryable = false,
@@ -43,7 +43,10 @@ WITH eligible AS MATERIALIZED (
            (1 - (c.embedding <=> sqlc.arg(query_embedding)::vector))::double precision AS similarity
     FROM chunks c
     JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
-    WHERE c.tenant_id = sqlc.arg(tenant_id) AND d.status = 'ready' AND d.embed_model = sqlc.arg(embed_model)
+    WHERE c.tenant_id = sqlc.arg(tenant_id) AND (
+        (d.revision_state='active' AND NOT EXISTS (SELECT FROM support_policy_drafts rev WHERE rev.id=sqlc.narg(preview_document)::uuid AND rev.base_id=d.id))
+        OR (d.revision_state='draft' AND d.id=sqlc.narg(preview_document)::uuid)
+      ) AND d.status = 'ready' AND d.embed_model = sqlc.arg(embed_model)
       AND CASE sqlc.arg(access)::text
           WHEN 'team' THEN d.telegram_bot_id IS NULL
           WHEN 'published' THEN d.telegram_bot_id IS NULL AND d.published
@@ -109,6 +112,6 @@ SELECT c.id, d.title,
 FROM chunks c
 JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
 CROSS JOIN query
-WHERE c.tenant_id = sqlc.arg(tenant_id) AND d.telegram_bot_id IS NULL AND d.published AND d.status = 'ready'
+WHERE c.tenant_id = sqlc.arg(tenant_id) AND d.telegram_bot_id IS NULL AND d.published AND d.revision_state='active' AND d.status = 'ready'
   AND c.tsv @@ query.terms
 ORDER BY ts_rank_cd(c.tsv, query.terms) DESC, c.id LIMIT 3;

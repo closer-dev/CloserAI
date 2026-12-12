@@ -76,6 +76,7 @@ type Document struct {
 	TelegramUserID    pgtype.Int8
 	TelegramMessageID pgtype.Int8
 	IndexRetryable    bool
+	RevisionState     string
 }
 
 type EmailCode struct {
@@ -120,6 +121,120 @@ type ReturnRequest struct {
 	Step           string
 	OrderNumber    string
 	Reason         string
+}
+
+type SupportCalendar struct {
+	ID    uuid.UUID
+	BotID uuid.UUID
+	Code  string
+	Title string
+	Zone  string
+}
+
+type SupportClaim struct {
+	Digest    []byte
+	BotID     uuid.UUID
+	StaffID   uuid.NullUUID
+	OrderID   uuid.NullUUID
+	ExpiresAt time.Time
+}
+
+type SupportDeskSetting struct {
+	BotID         uuid.UUID
+	RemindMinutes int32
+}
+
+type SupportGap struct {
+	ID        int64
+	BotID     uuid.UUID
+	MessageID pgtype.Int8
+	Example   string
+	TopicID   uuid.NullUUID
+	CreatedAt time.Time
+}
+
+type SupportGapTopic struct {
+	ID             uuid.UUID
+	BotID          uuid.UUID
+	Title          string
+	Embedding      pgvector.Vector
+	DocumentID     uuid.NullUUID
+	ApprovedAnswer pgtype.Text
+}
+
+type SupportHandoff struct {
+	ConversationID uuid.UUID
+	StartedAt      time.Time
+	DueAt          time.Time
+	Question       string
+	Note           string
+}
+
+type SupportNotice struct {
+	ID          uuid.UUID
+	BotID       uuid.UUID
+	ChatID      int64
+	Topic       string
+	EventKey    string
+	Body        string
+	Buttons     []byte
+	DeliveredAt *time.Time
+}
+
+type SupportOffer struct {
+	ID        uuid.UUID
+	SlotID    uuid.UUID
+	WaiterID  uuid.UUID
+	ExpiresAt time.Time
+	State     string
+}
+
+type SupportOrder struct {
+	ID         uuid.UUID
+	BotID      uuid.UUID
+	Reference  string
+	Status     string
+	Tracking   string
+	Expected   string
+	Revision   int64
+	CustomerID uuid.NullUUID
+}
+
+type SupportPolicyCheck struct {
+	ID           uuid.UUID
+	DraftID      uuid.UUID
+	Question     string
+	Expected     string
+	BeforeAnswer []byte
+	AfterAnswer  []byte
+}
+
+type SupportPolicyDraft struct {
+	ID     uuid.UUID
+	BaseID uuid.UUID
+	BotID  uuid.UUID
+}
+
+type SupportSlot struct {
+	ID         uuid.UUID
+	CalendarID uuid.UUID
+	StartsAt   time.Time
+	Available  bool
+}
+
+type SupportStaff struct {
+	BotID  uuid.UUID
+	UserID uuid.UUID
+	ChatID int64
+}
+
+type SupportWaiter struct {
+	ID          uuid.UUID
+	CalendarID  uuid.UUID
+	CustomerID  uuid.UUID
+	AfterMinute int32
+	OpenedAt    time.Time
+	Active      bool
 }
 
 type Tenant struct {

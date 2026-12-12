@@ -128,6 +128,9 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	t.Setenv("DATABASE_URL", database)
 	t.Setenv("JWT_SECRET", "integration-secret-for-token-signing")
 	t.Setenv("ENCRYPTION_KEY", "ZGV2LWVuY3J5cHRpb24ta2V5LTMyLWJ5dGVzLWxvbmc=")
+	t.Setenv("LLM_CHAT_API_URL", "")
+	t.Setenv("LLM_CHAT_API_KEY", "")
+	t.Setenv("OLLAMA_URL", telegram.URL)
 	t.Setenv("TG_MODE", "polling")
 	t.Setenv("TG_BOT_TOKEN", "")
 	t.Setenv("TG_API_URL", telegram.URL)
@@ -146,6 +149,12 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 		},
 		ChatFunc: func(_ context.Context, input []llm.Message, _ llm.ChatOptions) (string, error) {
 			for _, item := range input {
+				if strings.Contains(item.Content, "доставки три дня") {
+					return "Доставка занимает три дня. [1]", nil
+				}
+				if strings.Contains(item.Content, "продлить хранение") && !strings.Contains(item.Content, "согласуется с пунктом") {
+					return "NEED_OPERATOR", nil
+				}
 				if strings.Contains(item.Content, "Личный проект Фиалка") {
 					return "В личном документе указан код 91827. [1]", nil
 				}
@@ -357,7 +366,11 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 
 	suite := supportFixture{t: t, pool: pool, bot: bot.ID, owner: owner, operator: operator, other: other, request: request, replies: replies,
 		send: func(id, chat int64, text string) int { return deliver(bot.WebhookSecret, id, chat, text) }, update: 1000}
+	suite.tick = func() error { return platform.Jobs.Enqueue(ctx, supportTick{}, nil) }
 	suite.calendar()
+	suite.desk()
+	suite.guides()
+	suite.policy(ready)
 	t.Run("return request through Telegram and the operator desk", func(t *testing.T) {
 		update := int64(200)
 		ask := func(chat int64, text string) string {
@@ -368,7 +381,7 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 			require.Equal(t, chat, reply.ChatID)
 			return reply.Text
 		}
-		require.Contains(t, ask(51, "Мне не нужен оператор, сколько занимает доставка?"), "Доставка занимает два дня")
+		require.Contains(t, ask(51, "Мне не нужен оператор, сколько занимает доставка?"), "Доставка занимает три дня")
 		require.Contains(t, ask(51, "Хочу вернуть товар"), "номер заказа")
 		require.Contains(t, ask(51, "A-123"), "причину")
 		require.Contains(t, ask(51, "Не подошёл размер"), "Проверьте заявку")
@@ -432,6 +445,9 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 			return err == nil && forms == 1 && notes == 1 && inputs == 2
 		}, 10*time.Second, 50*time.Millisecond)
 	})
+
+	// The last return test may have a pending receipt for the second tap.
+	// Run policy comparisons before that test to keep Telegram events isolated.
 
 }
 
