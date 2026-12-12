@@ -11,10 +11,47 @@ import (
 	"github.com/google/uuid"
 )
 
+const changeUserPassword = `-- name: ChangeUserPassword :execrows
+UPDATE users SET password_hash = $4, auth_version = auth_version + 1
+WHERE tenant_id = $1 AND id = $2 AND auth_version = $3 AND is_active
+`
+
+type ChangeUserPasswordParams struct {
+	TenantID     uuid.UUID
+	ID           uuid.UUID
+	AuthVersion  int64
+	PasswordHash string
+}
+
+func (q *Queries) ChangeUserPassword(ctx context.Context, arg ChangeUserPasswordParams) (int64, error) {
+	result, err := q.db.Exec(ctx, changeUserPassword,
+		arg.TenantID,
+		arg.ID,
+		arg.AuthVersion,
+		arg.PasswordHash,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countActiveOwners = `-- name: CountActiveOwners :one
+SELECT count(*) FROM users
+WHERE tenant_id = $1 AND is_active AND role = 'owner'
+`
+
+func (q *Queries) CountActiveOwners(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveOwners, tenantID)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (tenant_id, email, password_hash, name, role)
 VALUES ($1, $2, $3, $4, $5)
-RETURNING id, tenant_id, email, password_hash, name, role, created_at, email_verified_at
+RETURNING id, tenant_id, email, password_hash, name, role, created_at, email_verified_at, is_active, auth_version
 `
 
 type CreateUserParams struct {
@@ -43,12 +80,14 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.Role,
 		&i.CreatedAt,
 		&i.EmailVerifiedAt,
+		&i.IsActive,
+		&i.AuthVersion,
 	)
 	return i, err
 }
 
 const getUser = `-- name: GetUser :one
-SELECT id, tenant_id, email, password_hash, name, role, created_at, email_verified_at FROM users
+SELECT id, tenant_id, email, password_hash, name, role, created_at, email_verified_at, is_active, auth_version FROM users
 WHERE tenant_id = $1 AND id = $2
 `
 
@@ -69,12 +108,14 @@ func (q *Queries) GetUser(ctx context.Context, arg GetUserParams) (User, error) 
 		&i.Role,
 		&i.CreatedAt,
 		&i.EmailVerifiedAt,
+		&i.IsActive,
+		&i.AuthVersion,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, tenant_id, email, password_hash, name, role, created_at, email_verified_at FROM users
+SELECT id, tenant_id, email, password_hash, name, role, created_at, email_verified_at, is_active, auth_version FROM users
 WHERE email = $1
 `
 
@@ -90,12 +131,14 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.Role,
 		&i.CreatedAt,
 		&i.EmailVerifiedAt,
+		&i.IsActive,
+		&i.AuthVersion,
 	)
 	return i, err
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, tenant_id, email, password_hash, name, role, created_at, email_verified_at FROM users
+SELECT id, tenant_id, email, password_hash, name, role, created_at, email_verified_at, is_active, auth_version FROM users
 WHERE tenant_id = $1
 ORDER BY created_at
 `
@@ -118,6 +161,8 @@ func (q *Queries) ListUsers(ctx context.Context, tenantID uuid.UUID) ([]User, er
 			&i.Role,
 			&i.CreatedAt,
 			&i.EmailVerifiedAt,
+			&i.IsActive,
+			&i.AuthVersion,
 		); err != nil {
 			return nil, err
 		}
@@ -129,10 +174,21 @@ func (q *Queries) ListUsers(ctx context.Context, tenantID uuid.UUID) ([]User, er
 	return items, nil
 }
 
+const lockAuthTenant = `-- name: LockAuthTenant :one
+SELECT id FROM tenants WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockAuthTenant(ctx context.Context, id uuid.UUID) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, lockAuthTenant, id)
+	var id_2 uuid.UUID
+	err := row.Scan(&id_2)
+	return id_2, err
+}
+
 const markEmailVerified = `-- name: MarkEmailVerified :one
 UPDATE users SET email_verified_at = now()
 WHERE id = $1
-RETURNING id, tenant_id, email, password_hash, name, role, created_at, email_verified_at
+RETURNING id, tenant_id, email, password_hash, name, role, created_at, email_verified_at, is_active, auth_version
 `
 
 func (q *Queries) MarkEmailVerified(ctx context.Context, id uuid.UUID) (User, error) {
@@ -147,6 +203,62 @@ func (q *Queries) MarkEmailVerified(ctx context.Context, id uuid.UUID) (User, er
 		&i.Role,
 		&i.CreatedAt,
 		&i.EmailVerifiedAt,
+		&i.IsActive,
+		&i.AuthVersion,
+	)
+	return i, err
+}
+
+const revokeUserSessions = `-- name: RevokeUserSessions :execrows
+UPDATE users SET auth_version = auth_version + 1
+WHERE tenant_id = $1 AND id = $2
+`
+
+type RevokeUserSessionsParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+}
+
+func (q *Queries) RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, revokeUserSessions, arg.TenantID, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const updateUserAccess = `-- name: UpdateUserAccess :one
+UPDATE users SET role = $3, is_active = $4, auth_version = auth_version + 1
+WHERE tenant_id = $1 AND id = $2
+RETURNING id, tenant_id, email, password_hash, name, role, created_at, email_verified_at, is_active, auth_version
+`
+
+type UpdateUserAccessParams struct {
+	TenantID uuid.UUID
+	ID       uuid.UUID
+	Role     string
+	IsActive bool
+}
+
+func (q *Queries) UpdateUserAccess(ctx context.Context, arg UpdateUserAccessParams) (User, error) {
+	row := q.db.QueryRow(ctx, updateUserAccess,
+		arg.TenantID,
+		arg.ID,
+		arg.Role,
+		arg.IsActive,
+	)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.TenantID,
+		&i.Email,
+		&i.PasswordHash,
+		&i.Name,
+		&i.Role,
+		&i.CreatedAt,
+		&i.EmailVerifiedAt,
+		&i.IsActive,
+		&i.AuthVersion,
 	)
 	return i, err
 }

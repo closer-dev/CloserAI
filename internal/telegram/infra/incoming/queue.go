@@ -29,7 +29,11 @@ func (w *worker) Work(ctx context.Context, job *river.Job[args]) error {
 type scheduler struct{ queue *jobs.Queue }
 
 func (s scheduler) Deliver(ctx context.Context, message domain.Inbound) error {
-	return s.queue.Enqueue(ctx, args{Inbound: message}, &river.InsertOpts{
+	queue := river.QueueDefault
+	if action, _ := message.Message.PrivateAction(); !message.Group && action == "" {
+		queue = jobs.InboxQueue
+	}
+	return s.queue.Enqueue(ctx, args{Inbound: message}, &river.InsertOpts{Queue: queue,
 		MaxAttempts: 6, UniqueOpts: river.UniqueOpts{ByArgs: true},
 	})
 }

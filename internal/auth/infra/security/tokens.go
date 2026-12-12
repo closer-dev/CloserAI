@@ -16,6 +16,7 @@ import (
 const TokenTTL = 7 * 24 * time.Hour
 
 type claims struct {
+	AuthVersion   int64       `json:"av"`
 	TenantID      uuid.UUID   `json:"tid"`
 	Role          kernel.Role `json:"role"`
 	EmailVerified bool        `json:"ev"`
@@ -35,6 +36,7 @@ func NewJWT(secret string) *JWT {
 func (t *JWT) Issue(id kernel.Identity) (string, error) {
 	now := t.now()
 	c := claims{
+		AuthVersion:   id.AuthVersion,
 		TenantID:      id.TenantID,
 		Role:          id.Role,
 		EmailVerified: id.EmailVerified,
@@ -65,8 +67,8 @@ func (t *JWT) Parse(raw string) (kernel.Identity, error) {
 	if err != nil {
 		return kernel.Identity{}, fmt.Errorf("auth: bad subject: %w", err)
 	}
-	if c.TenantID == uuid.Nil || !c.Role.Valid() {
+	if c.TenantID == uuid.Nil || uid == uuid.Nil || !c.Role.Valid() || c.AuthVersion < 0 {
 		return kernel.Identity{}, errors.New("auth: incomplete claims")
 	}
-	return kernel.Identity{UserID: uid, TenantID: c.TenantID, Role: c.Role, EmailVerified: c.EmailVerified}, nil
+	return kernel.Identity{UserID: uid, TenantID: c.TenantID, Role: c.Role, EmailVerified: c.EmailVerified, AuthVersion: c.AuthVersion}, nil
 }

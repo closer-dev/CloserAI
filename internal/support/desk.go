@@ -29,7 +29,7 @@ func (s *Service) Status(ctx context.Context, c kernel.SupportChat, next kernel.
 func (s *Service) remind(ctx context.Context) error {
 	return s.tx.Do(ctx, func(ctx context.Context) error {
 		rows, err := s.q(ctx).Query(ctx, `SELECT c.bot_id,st.chat_id,h.conversation_id::text||'/'||extract(epoch from h.started_at)::text AS key,h.conversation_id
-		FROM support_handoffs h JOIN conversations c ON c.id=h.conversation_id JOIN support_staff st ON st.bot_id=c.bot_id
+		FROM support_handoffs h JOIN conversations c ON c.id=h.conversation_id JOIN support_staff st ON st.bot_id=c.bot_id JOIN users u ON u.id=st.user_id AND u.is_active
 		WHERE c.status='waiting_operator' AND h.due_at<=now()
 		AND NOT EXISTS(SELECT FROM support_notices n WHERE n.topic='reminder' AND n.bot_id=c.bot_id AND n.chat_id=st.chat_id AND n.event_key=h.conversation_id::text||'/'||extract(epoch from h.started_at)::text)
 		ORDER BY h.due_at LIMIT 100`)
@@ -138,7 +138,7 @@ func (s *Service) digest(ctx context.Context) error {
 		),ranked AS (SELECT *,row_number() OVER(PARTITION BY bot_id ORDER BY n DESC,id) AS rank FROM counts),
 		report AS (SELECT bot_id,string_agg(left(title,160)||' — '||n::text,E'\n' ORDER BY rank) AS body FROM ranked WHERE rank<=5 GROUP BY bot_id)
 		SELECT r.bot_id,staff.chat_id,r.body,(now() AT TIME ZONE 'UTC')::date::text
-		FROM report r JOIN support_staff staff ON staff.bot_id=r.bot_id JOIN users u ON u.id=staff.user_id AND u.role='owner'
+		FROM report r JOIN support_staff staff ON staff.bot_id=r.bot_id JOIN users u ON u.id=staff.user_id AND u.role='owner' AND u.is_active
 		WHERE NOT EXISTS(SELECT FROM support_notices n WHERE n.topic='gap_digest' AND n.bot_id=r.bot_id AND n.chat_id=staff.chat_id AND n.event_key=(now() AT TIME ZONE 'UTC')::date::text) LIMIT 100`)
 		if err != nil {
 			return err

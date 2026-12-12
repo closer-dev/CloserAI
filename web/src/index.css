@@ -389,10 +389,11 @@ button:disabled, select:disabled { cursor: default; opacity: .52; }
 .sandbox-result[data-handoff="true"] { border-color: #edddc9; background: #fff8ef; }
 .sandbox-question { margin-bottom: 8px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 .sandbox-result-title { margin-bottom: 4px; font-weight: 800; }
-.team-directory { overflow: hidden; }
-.team-table { table-layout: fixed; overflow-wrap: anywhere; }
-.team-table th:first-child { width: 29%; }
-.team-table th:last-child { width: 27%; }
+.team-directory { overflow-x: auto; }
+.team-table { min-width: 760px; table-layout: fixed; overflow-wrap: anywhere; }
+.team-table th:first-child { width: 18%; }
+.team-table th:nth-child(2) { width: 25%; }
+.team-table th:last-child { width: 19%; }
 .bot-card { margin-bottom: 13px; }
 .bot-card-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
 .bot-link { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 6px; overflow-wrap: anywhere; }

@@ -13,6 +13,12 @@ import (
 
 // Перевод доменных ошибок в HTTP. Домен ничего не знает о статусах и текстах для UI.
 var errMap = map[error]*httpx.Error{
+	domain.ErrCurrentPassword:    httpx.NewError(http.StatusBadRequest, "неверный текущий пароль"),
+	domain.ErrInvalidPassword:    httpx.NewError(http.StatusBadRequest, "новый пароль должен содержать не менее 8 символов и не более 72 байт"),
+	domain.ErrInvalidSession:     httpx.ErrUnauthorized,
+	domain.ErrAccessDenied:       httpx.ErrForbidden,
+	domain.ErrLastOwner:          httpx.NewError(http.StatusConflict, "нельзя отключить или понизить роль последнего активного владельца"),
+	domain.ErrEmptyUpdate:        httpx.NewError(http.StatusBadRequest, "укажите роль или состояние доступа"),
 	domain.ErrInvalidCredentials: httpx.NewError(http.StatusUnauthorized, "неверный email или пароль"),
 	domain.ErrEmailTaken:         httpx.NewError(http.StatusConflict, "пользователь с таким email уже существует"),
 	domain.ErrUserNotFound:       httpx.ErrUnauthorized,

@@ -162,7 +162,7 @@ func (w *noticeWorker) Work(ctx context.Context, job *river.Job[notice]) error {
 func (s *Service) noticeRelevant(ctx context.Context, bot uuid.UUID, chat int64, topic, key string) (bool, error) {
 	if topic == "reminder" || topic == "gap_digest" {
 		var subscribed bool
-		err := s.q(ctx).QueryRow(ctx, "SELECT EXISTS(SELECT FROM support_staff s JOIN users u ON u.id=s.user_id WHERE bot_id=$1 AND chat_id=$2 AND ($3='reminder' OR u.role='owner'))", bot, chat, topic).Scan(&subscribed)
+		err := s.q(ctx).QueryRow(ctx, "SELECT EXISTS(SELECT FROM support_staff s JOIN users u ON u.id=s.user_id WHERE bot_id=$1 AND chat_id=$2 AND u.is_active AND ($3='reminder' OR u.role='owner'))", bot, chat, topic).Scan(&subscribed)
 		if !subscribed || err != nil {
 			return false, err
 		}

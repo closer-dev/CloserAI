@@ -1,11 +1,12 @@
 "use client";
 
+import { useState } from "react";
 import { Users, UserPlus } from "lucide-react";
 import PageHeading from "../components/PageHeading";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
-import { useCreateUser, useMe, useUsers } from "../api/auth";
+import { type User, type Role, useCreateUser, useMe, useUsers, useUpdateUser } from "../api/auth";
 import Field from "../components/Field";
 import SubmitButton from "../components/SubmitButton";
 
@@ -21,6 +22,7 @@ const schema = z.object({
 export default function TeamPage() {
   const me = useMe();
   const users = useUsers();
+  const ownerCount = users.data?.filter((u) => u.is_active && u.role === "owner").length ?? 0;
 
   return (
     <div className="page-wrap">
@@ -32,30 +34,58 @@ export default function TeamPage() {
               <th scope="col" className="px-4 py-2 font-medium">Имя</th>
               <th scope="col" className="px-4 py-2 font-medium">Email</th>
               <th scope="col" className="px-4 py-2 font-medium">Роль</th>
+              <th scope="col" className="px-4 py-2 font-medium">Доступ</th>
+              <th scope="col" className="px-4 py-2 font-medium">Действия</th>
             </tr>
           </thead>
           <tbody>
             {users.isPending && (
               <tr>
-                <td colSpan={3} className="px-4 py-3 text-gray-500">
+                <td colSpan={5} className="px-4 py-3 text-gray-500">
                   Загрузка…
                 </td>
               </tr>
             )}
-            {users.isError && <tr><td colSpan={3} className="panel-feedback error" role="alert">{users.error.message}</td></tr>}
+            {users.isError && <tr><td colSpan={5} className="panel-feedback error" role="alert">{users.error.message}</td></tr>}
             {users.data?.map((u) => (
-              <tr key={u.id} className="table-row">
-                <td className="px-4 py-2">{u.name}</td>
-                <td className="px-4 py-2">{u.email}</td>
-                <td className="px-4 py-2"><span className={`status-pill tone-${u.role === "owner" ? "violet" : "neutral"}`}>{roleLabel[u.role]}</span></td>
-              </tr>
+              <TeamRow key={`${u.id}:${u.role}:${u.is_active}`} user={u} ownerCount={ownerCount} editable={me.data?.role === "owner"} self={me.data?.id === u.id} />
             ))}
           </tbody>
         </table>
       </div>
 
+      <p className="mt-3 text-sm text-gray-500">Изменение роли или доступа завершает все сессии сотрудника. Последнего активного владельца отключить или понизить нельзя.</p>
       {me.data?.role === "owner" && <InviteForm />}
     </div>
+  );
+}
+
+function TeamRow({ user, ownerCount, editable, self }: { user: User; ownerCount: number; editable: boolean; self: boolean }) {
+  const update = useUpdateUser();
+  const [role, setRole] = useState<Role>(user.role);
+  const lastOwner = user.is_active && user.role === "owner" && ownerCount <= 1;
+  return (
+    <tr className="table-row">
+      <td className="px-4 py-2">{user.name}{self && <span className="block text-xs text-gray-500">Это вы</span>}</td>
+      <td className="px-4 py-2">{user.email}</td>
+      <td className="px-4 py-2">
+        {editable ? <form onSubmit={(event) => { event.preventDefault(); update.mutate({ id: user.id, role }); }} className="flex flex-col gap-2">
+          <select className="control" aria-label={`Роль: ${user.name}`} value={role} disabled={update.isPending || lastOwner} onChange={(event) => setRole(event.target.value as Role)}>
+            <option value="operator">Оператор</option><option value="owner">Владелец</option>
+          </select>
+          {role !== user.role && <button className="button button-secondary" disabled={update.isPending} type="submit">Сохранить роль</button>}
+        </form> : roleLabel[user.role]}
+      </td>
+      <td className="px-4 py-2"><span className={`status-pill tone-${user.is_active ? "green" : "red"}`}>{user.is_active ? "Активен" : "Отключён"}</span></td>
+      <td className="px-4 py-2">
+        {editable && <button className="button button-secondary" type="button" disabled={update.isPending || lastOwner}
+          title={lastOwner ? "Последний активный владелец" : undefined}
+          onClick={() => update.mutate({ id: user.id, is_active: !user.is_active })}>
+          {update.isPending ? "Сохраняем…" : user.is_active ? "Отключить" : "Включить"}
+        </button>}
+        {update.error && <p className="mt-2 text-sm text-red-600" role="alert">{update.error.message}</p>}
+      </td>
+    </tr>
   );
 }
 

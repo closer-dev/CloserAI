@@ -101,6 +101,12 @@ type Message struct {
 	Attachment     bool
 }
 
+type PendingReply struct {
+	QuotedAnswer   string
+	MessageID      int64
+	ConversationID uuid.UUID
+}
+
 type ReceivedTelegramMessage struct {
 	BotID     uuid.UUID
 	ChatID    int64
@@ -330,6 +336,8 @@ type User struct {
 	Role            string
 	CreatedAt       time.Time
 	EmailVerifiedAt *time.Time
+	IsActive        bool
+	AuthVersion     int64
 }
 
 type Verdict struct {

@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
@@ -12,13 +13,31 @@ import (
 
 func TestTokenRoundTrip(t *testing.T) {
 	tk := NewJWT("secret")
-	id := kernel.Identity{UserID: uuid.New(), TenantID: uuid.New(), Role: kernel.RoleOperator}
+	id := kernel.Identity{UserID: uuid.New(), TenantID: uuid.New(), Role: kernel.RoleOperator, AuthVersion: 42}
 
 	raw, err := tk.Issue(id)
 	require.NoError(t, err)
 	got, err := tk.Parse(raw)
 	require.NoError(t, err)
 	require.Equal(t, id, got)
+}
+
+func TestLegacyTokenVersionAndExpiry(t *testing.T) {
+	tk := NewJWT("secret")
+	now := time.Now()
+	tk.now = func() time.Time { return now }
+	// This is the pre-migration claim format: no auth_version field.
+	raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": uuid.NewString(), "tid": uuid.NewString(), "role": "owner", "ev": true,
+		"iat": now.Unix(), "exp": now.Add(TokenTTL).Unix(),
+	}).SignedString([]byte("secret"))
+	require.NoError(t, err)
+	id, err := tk.Parse(raw)
+	require.NoError(t, err)
+	require.Zero(t, id.AuthVersion)
+	tk.now = func() time.Time { return now.Add(TokenTTL + time.Second) }
+	_, err = tk.Parse(raw)
+	require.Error(t, err)
 }
 
 func TestTokenWrongSecret(t *testing.T) {

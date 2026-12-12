@@ -102,6 +102,9 @@ func (s *Service) Login(ctx context.Context, cmd LoginCmd) (domain.User, string,
 	if !s.Hasher.Matches(u.PasswordHash, cmd.Password) {
 		return domain.User{}, "", domain.ErrInvalidCredentials
 	}
+	if !u.IsActive {
+		return domain.User{}, "", domain.ErrInvalidCredentials
+	}
 
 	if !u.EmailVerified() {
 		// Например, сотрудник, которого добавил владелец, входит впервые.
@@ -113,9 +116,17 @@ func (s *Service) Login(ctx context.Context, cmd LoginCmd) (domain.User, string,
 	return u, tok, err
 }
 
-// Authenticate проверяет токен. Используется middleware.
-func (s *Service) Authenticate(raw string) (kernel.Identity, error) {
-	return s.Tokens.Parse(raw)
+// Authenticate checks the token against current account state on every request.
+func (s *Service) Authenticate(ctx context.Context, raw string) (kernel.Identity, error) {
+	id, err := s.Tokens.Parse(raw)
+	if err != nil {
+		return kernel.Identity{}, domain.ErrInvalidSession
+	}
+	u, err := s.currentUser(ctx, id)
+	if err != nil {
+		return kernel.Identity{}, err
+	}
+	return u.Identity(), nil
 }
 
 func (s *Service) Me(ctx context.Context, id kernel.Identity) (domain.User, error) {

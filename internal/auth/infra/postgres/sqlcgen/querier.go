@@ -11,8 +11,10 @@ import (
 )
 
 type Querier interface {
+	ChangeUserPassword(ctx context.Context, arg ChangeUserPasswordParams) (int64, error)
 	// Атомарно тратит попытку: строка вернётся, только если лимит ещё не исчерпан.
 	ConsumeEmailCodeAttempt(ctx context.Context, arg ConsumeEmailCodeAttemptParams) (EmailCode, error)
+	CountActiveOwners(ctx context.Context, tenantID uuid.UUID) (int64, error)
 	CreateEmailCode(ctx context.Context, arg CreateEmailCodeParams) (EmailCode, error)
 	CreateUser(ctx context.Context, arg CreateUserParams) (User, error)
 	DeleteEmailCodes(ctx context.Context, arg DeleteEmailCodesParams) error
@@ -20,7 +22,10 @@ type Querier interface {
 	GetUser(ctx context.Context, arg GetUserParams) (User, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	ListUsers(ctx context.Context, tenantID uuid.UUID) ([]User, error)
+	LockAuthTenant(ctx context.Context, id uuid.UUID) (uuid.UUID, error)
 	MarkEmailVerified(ctx context.Context, id uuid.UUID) (User, error)
+	RevokeUserSessions(ctx context.Context, arg RevokeUserSessionsParams) (int64, error)
+	UpdateUserAccess(ctx context.Context, arg UpdateUserAccessParams) (User, error)
 }
 
 var _ Querier = (*Queries)(nil)

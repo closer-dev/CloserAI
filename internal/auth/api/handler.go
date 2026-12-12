@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"time"
 
@@ -37,10 +38,13 @@ func (h *Handler) Routes(r *gin.RouterGroup) {
 	s.GET("/me", h.me)
 	s.POST("/auth/verify", h.verify)
 	s.POST("/auth/resend", h.resend)
+	s.POST("/auth/logout-all", h.logoutAll)
+	s.POST("/auth/password/change", h.changePassword)
 
 	p := r.Group("", h.Middleware())
 	p.GET("/users", h.listUsers)
 	p.POST("/users", RequireRole(kernel.RoleOwner), h.createUser)
+	p.PATCH("/users/:id", RequireRole(kernel.RoleOwner), h.updateUser)
 }
 
 // ---------- DTO ----------
@@ -69,6 +73,7 @@ type createUserRequest struct {
 }
 
 type userResponse struct {
+	IsActive      bool        `json:"is_active"`
 	ID            uuid.UUID   `json:"id"`
 	TenantID      uuid.UUID   `json:"tenant_id"`
 	Email         string      `json:"email"`
@@ -80,7 +85,8 @@ type userResponse struct {
 
 func toResponse(u domain.User) userResponse {
 	return userResponse{
-		ID: u.ID, TenantID: u.TenantID, Email: u.Email, Name: u.Name, Role: u.Role,
+		IsActive: u.IsActive,
+		ID:       u.ID, TenantID: u.TenantID, Email: u.Email, Name: u.Name, Role: u.Role,
 		EmailVerified: u.EmailVerified(), CreatedAt: u.CreatedAt,
 	}
 }
@@ -120,6 +126,60 @@ func (h *Handler) login(c *gin.Context) {
 func (h *Handler) logout(c *gin.Context) {
 	h.clearSession(c)
 	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) logoutAll(c *gin.Context) {
+	if err := h.svc.LogoutAll(c.Request.Context(), FromContext(c)); err != nil {
+		fail(c, err)
+		return
+	}
+	h.clearSession(c)
+	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) changePassword(c *gin.Context) {
+	var in struct {
+		CurrentPassword string `json:"current_password" binding:"required,max=72"`
+		NewPassword     string `json:"new_password" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.Fail(c, httpx.NewError(http.StatusBadRequest, "укажите текущий и новый пароль"))
+		return
+	}
+	if err := h.svc.ChangePassword(c.Request.Context(), FromContext(c), app.ChangePasswordCmd{
+		CurrentPassword: in.CurrentPassword, NewPassword: in.NewPassword,
+	}); err != nil {
+		fail(c, err)
+		return
+	}
+	h.clearSession(c)
+	c.Status(http.StatusNoContent)
+}
+
+func (h *Handler) updateUser(c *gin.Context) {
+	id, err := uuid.Parse(c.Param("id"))
+	if err != nil {
+		httpx.Fail(c, httpx.NewError(http.StatusBadRequest, "некорректный идентификатор сотрудника"))
+		return
+	}
+	var in struct {
+		Role     *kernel.Role `json:"role" binding:"omitempty,oneof=owner operator"`
+		IsActive *bool        `json:"is_active"`
+	}
+	if err := c.ShouldBindJSON(&in); err != nil {
+		httpx.BadRequest(c, err)
+		return
+	}
+	u, err := h.svc.UpdateUser(c.Request.Context(), FromContext(c), id, app.UpdateUserCmd{Role: in.Role, IsActive: in.IsActive})
+	if err != nil {
+		if errors.Is(err, domain.ErrUserNotFound) {
+			httpx.Fail(c, httpx.ErrNotFound)
+			return
+		}
+		fail(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toResponse(u))
 }
 
 func (h *Handler) verify(c *gin.Context) {

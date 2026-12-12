@@ -46,13 +46,14 @@ const (
 
 // Presentation contains optional controls supported by the channel.
 type Presentation struct {
-	Keyboard    [][]string
-	Styles      map[string]ButtonStyle
-	BoldHeading bool
-	Sections    []TextStyle
-	ReplyTo     int64
-	ThreadID    int64
-	Actions     [][]Action
+	WelcomePhoto bool
+	Keyboard     [][]string
+	Styles       map[string]ButtonStyle
+	BoldHeading  bool
+	Sections     []TextStyle
+	ReplyTo      int64
+	ThreadID     int64
+	Actions      [][]Action
 }
 
 // RateLimit is a temporary send failure with the delay supplied by the channel.

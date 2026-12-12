@@ -1,6 +1,8 @@
 package api
 
 import (
+	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -32,9 +34,14 @@ func (h *Handler) authenticate(requireVerified bool) gin.HandlerFunc {
 			httpx.Fail(c, httpx.ErrUnauthorized)
 			return
 		}
-		id, err := h.svc.Authenticate(raw)
+		id, err := h.svc.Authenticate(c.Request.Context(), raw)
 		if err != nil {
-			httpx.Fail(c, httpx.ErrUnauthorized)
+			if errors.Is(err, domain.ErrInvalidSession) {
+				httpx.Fail(c, httpx.ErrUnauthorized)
+			} else {
+				slog.ErrorContext(c.Request.Context(), "session lookup failed", "err", err)
+				httpx.Fail(c, httpx.NewError(http.StatusServiceUnavailable, "проверка сессии временно недоступна"))
+			}
 			return
 		}
 		if requireVerified && !id.EmailVerified {

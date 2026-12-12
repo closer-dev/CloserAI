@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { BookOpen, Bot, LogOut, MessagesSquare, Users } from "lucide-react";
+import { BookOpen, Bot, LogOut, MessagesSquare, Users, UserRound } from "lucide-react";
 import { useLogout, useMe, useTenant } from "../api/auth";
 import RequireAuth, { SessionRedirect } from "./RequireAuth";
 import Brand from "./Brand";
@@ -13,6 +13,7 @@ const nav = [
   { href: "/knowledge/", label: "База знаний", icon: BookOpen },
   { href: "/settings/", label: "Боты", icon: Bot, ownerOnly: true },
   { href: "/team/", label: "Команда", icon: Users, ownerOnly: true },
+  { href: "/account/", label: "Аккаунт", icon: UserRound },
 ];
 
 export default function Workspace({ children }: { children: ReactNode }) {

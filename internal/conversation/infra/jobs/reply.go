@@ -18,6 +18,7 @@ import (
 
 // ReplyArgs — аргументы задачи «ответить клиенту».
 type ReplyArgs struct {
+	Grouped        bool      `json:"grouped,omitempty"`
 	TenantID       uuid.UUID `json:"tenant_id"`
 	ConversationID uuid.UUID `json:"conversation_id"`
 	MessageID      int64     `json:"message_id"`
@@ -39,11 +40,18 @@ type ReplyWorker struct {
 func (w *ReplyWorker) Timeout(*river.Job[ReplyArgs]) time.Duration { return 3 * time.Minute }
 
 func (w *ReplyWorker) Work(ctx context.Context, job *river.Job[ReplyArgs]) error {
-	err := w.Service.Reply(ctx, app.ReplyTask{
+	reply := w.Service.Reply
+	if !job.Args.Grouped {
+		reply = w.Service.ReplyLegacy
+	}
+	err := reply(ctx, app.ReplyTask{
 		TenantID:       job.Args.TenantID,
 		ConversationID: job.Args.ConversationID,
 		MessageID:      job.Args.MessageID,
 	})
+	if errors.Is(err, app.ErrTurnBusy) {
+		return river.JobSnooze(time.Second)
+	}
 	if errors.Is(err, app.ErrPermanent) {
 		return river.JobCancel(err)
 	}
@@ -61,6 +69,6 @@ var _ app.ReplyScheduler = ReplyScheduler{}
 
 func (s ReplyScheduler) ScheduleReply(ctx context.Context, t app.ReplyTask) error {
 	return s.Queue.Enqueue(ctx, ReplyArgs{
-		TenantID: t.TenantID, ConversationID: t.ConversationID, MessageID: t.MessageID,
+		Grouped: true, TenantID: t.TenantID, ConversationID: t.ConversationID, MessageID: t.MessageID,
 	}, nil)
 }

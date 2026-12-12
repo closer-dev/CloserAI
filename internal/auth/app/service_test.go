@@ -67,6 +67,46 @@ func (f *fakeUsers) MarkEmailVerified(_ context.Context, id uuid.UUID) (domain.U
 	return u, nil
 }
 
+func (f *fakeUsers) LockTenant(context.Context, uuid.UUID) error { return nil }
+
+func (f *fakeUsers) CountActiveOwners(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	users, _ := f.ListByTenant(ctx, tenantID)
+	var n int64
+	for _, u := range users {
+		if u.IsActive && u.Role == kernel.RoleOwner {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (f *fakeUsers) UpdateAccess(_ context.Context, u domain.User) (domain.User, error) {
+	u.AuthVersion = f.byID[u.ID].AuthVersion + 1
+	f.byID[u.ID] = u
+	return u, nil
+}
+
+func (f *fakeUsers) RevokeSessions(ctx context.Context, tenantID, id uuid.UUID) error {
+	u, err := f.ByID(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	u.AuthVersion++
+	f.byID[id] = u
+	return nil
+}
+
+func (f *fakeUsers) ChangePassword(ctx context.Context, tenantID, id uuid.UUID, version int64, hash string) error {
+	u, err := f.ByID(ctx, tenantID, id)
+	if err != nil || !u.IsActive || u.AuthVersion != version {
+		return domain.ErrInvalidSession
+	}
+	u.PasswordHash = hash
+	u.AuthVersion++
+	f.byID[id] = u
+	return nil
+}
+
 type fakeCodes struct {
 	seq   int64
 	codes []domain.EmailCode

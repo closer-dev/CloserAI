@@ -75,6 +75,48 @@ func (r *UserRepository) MarkEmailVerified(ctx context.Context, id uuid.UUID) (d
 	return oneUser(r.q(ctx).MarkEmailVerified(ctx, id))
 }
 
+func (r *UserRepository) LockTenant(ctx context.Context, tenantID uuid.UUID) error {
+	if _, ok := db.TxFromContext(ctx); !ok {
+		return errors.New("auth: access changes require a transaction")
+	}
+	_, err := r.q(ctx).LockAuthTenant(ctx, tenantID)
+	return err
+}
+
+func (r *UserRepository) CountActiveOwners(ctx context.Context, tenantID uuid.UUID) (int64, error) {
+	return r.q(ctx).CountActiveOwners(ctx, tenantID)
+}
+
+func (r *UserRepository) UpdateAccess(ctx context.Context, u domain.User) (domain.User, error) {
+	return oneUser(r.q(ctx).UpdateUserAccess(ctx, sqlcgen.UpdateUserAccessParams{
+		TenantID: u.TenantID, ID: u.ID, Role: string(u.Role), IsActive: u.IsActive,
+	}))
+}
+
+func (r *UserRepository) RevokeSessions(ctx context.Context, tenantID, id uuid.UUID) error {
+	n, err := r.q(ctx).RevokeUserSessions(ctx, sqlcgen.RevokeUserSessionsParams{TenantID: tenantID, ID: id})
+	if err != nil {
+		return fmt.Errorf("auth: revoke sessions: %w", err)
+	}
+	if n == 0 {
+		return domain.ErrUserNotFound
+	}
+	return nil
+}
+
+func (r *UserRepository) ChangePassword(ctx context.Context, tenantID, id uuid.UUID, authVersion int64, hash string) error {
+	n, err := r.q(ctx).ChangeUserPassword(ctx, sqlcgen.ChangeUserPasswordParams{
+		TenantID: tenantID, ID: id, AuthVersion: authVersion, PasswordHash: hash,
+	})
+	if err != nil {
+		return fmt.Errorf("auth: change password: %w", err)
+	}
+	if n == 0 {
+		return domain.ErrInvalidSession
+	}
+	return nil
+}
+
 func oneUser(row sqlcgen.User, err error) (domain.User, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, domain.ErrUserNotFound
@@ -87,6 +129,7 @@ func oneUser(row sqlcgen.User, err error) (domain.User, error) {
 
 func userToDomain(u sqlcgen.User) domain.User {
 	return domain.User{
+		IsActive: u.IsActive, AuthVersion: u.AuthVersion,
 		ID: u.ID, TenantID: u.TenantID, Email: u.Email, PasswordHash: u.PasswordHash,
 		Name: u.Name, Role: kernel.Role(u.Role), EmailVerifiedAt: u.EmailVerifiedAt, CreatedAt: u.CreatedAt,
 	}

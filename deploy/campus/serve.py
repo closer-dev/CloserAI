@@ -5,6 +5,7 @@ import json
 import os
 import re
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -38,6 +39,14 @@ class Redirect(BaseHTTPRequestHandler):
 
     def log_message(self, *_):
         pass
+
+
+def speech_listening():
+    try:
+        with socket.create_connection(("127.0.0.1", 11439), timeout=0.5):
+            return True
+    except OSError:
+        return False
 
 
 def serve(root):
@@ -77,6 +86,8 @@ def run_services(root, runtime, app, settings):
 
     try:
         while not stop.is_set():
+            if settings.get("speech_assets") and not running("speech") and not speech_listening():
+                start("speech", [sys.executable, str(runtime / "speech.py"), settings["speech_assets"]])
             if not running("ollama"):
                 start("ollama", ["nice", "-n", "5", "/usr/local/bin/ollama", "serve"], env={
                     **os.environ, "OLLAMA_HOST": OLLAMA_ADDR, "OLLAMA_MODELS": str(runtime / "models"),
@@ -105,7 +116,7 @@ def run_services(root, runtime, app, settings):
     finally:
         gateway.shutdown()
         gateway.server_close()
-        for name in ("app", "tunnel", "ollama"):
+        for name in ("app", "tunnel", "ollama", "speech"):
             if running(name):
                 child = processes[name]
                 child.terminate()

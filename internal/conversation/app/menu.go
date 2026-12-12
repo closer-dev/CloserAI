@@ -78,9 +78,23 @@ type commandReply struct {
 	showTopics bool
 }
 
+func courtesy(text string) string {
+	switch strings.ToLower(strings.Trim(strings.TrimSpace(text), " .,!?:)👋🙏")) {
+	case "привет", "здравствуйте", "добрый день", "добрый вечер", "доброе утро":
+		return "hello"
+	case "спасибо", "большое спасибо", "спасибо большое", "благодарю":
+		return "thanks"
+	}
+	return ""
+}
+
 func (s *Service) commandResponse(conv domain.Conversation, command, greeting string) commandReply {
 	status := statusMessage(conv)
 	switch command {
+	case "hello":
+		return commandReply{text: "Здравствуйте! Чем могу помочь?"}
+	case "thanks":
+		return commandReply{text: "Пожалуйста! Если появится ещё вопрос, пишите сюда."}
 	case domain.StartCommand, "/menu":
 		if !conv.BotReplies() {
 			return commandReply{text: status}

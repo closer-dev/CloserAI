@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError, post } from "./client";
+import { api, ApiError, patch, post } from "./client";
+import { replaceSession } from "./session";
 
 export type Role = "owner" | "operator";
 
@@ -10,6 +11,7 @@ export interface User {
   name: string;
   role: Role;
   email_verified: boolean;
+  is_active: boolean;
   created_at: string;
 }
 
@@ -62,8 +64,7 @@ function useSessionMutation<I>(path: string) {
   return useMutation({
     mutationFn: (input: I) => post<User>(path, input),
     onSuccess: (user) => {
-      qc.clear();
-      qc.setQueryData(meKey, user);
+      replaceSession(qc, user);
     },
   });
 }
@@ -76,8 +77,7 @@ export function useLogout() {
   return useMutation({
     mutationFn: () => post<void>("/auth/logout"),
     onSuccess: () => {
-      qc.clear();
-      qc.setQueryData(meKey, null);
+      replaceSession(qc, null);
     },
   });
 }
@@ -103,5 +103,38 @@ export function useCreateUser() {
   return useMutation({
     mutationFn: (input: CreateUserInput) => post<User>("/users", input),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["users"] }),
+  });
+}
+
+export function useUpdateUser() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, ...input }: { id: string; role?: Role; is_active?: boolean }) => patch<User>(`/users/${id}`, input),
+    onSuccess: (user) => {
+      const me = qc.getQueryData<User | null>(meKey);
+      if (me?.id === user.id) {
+        replaceSession(qc, null);
+      } else {
+        void qc.invalidateQueries({ queryKey: ["users"] });
+      }
+    },
+  });
+}
+
+export function useLogoutAll() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => post<void>("/auth/logout-all"),
+    onSuccess: () => {
+      replaceSession(qc, null);
+    },
+  });
+}
+
+export function useChangePassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { current_password: string; new_password: string }) => post<void>("/auth/password/change", input),
+    onSuccess: () => replaceSession(qc, null),
   });
 }

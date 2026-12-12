@@ -186,6 +186,16 @@ func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, te
 			}}
 		}
 	}
+	if len(presentation) > 0 && presentation[0].WelcomePhoto && len(utf16.Encode([]rune(text))) <= 1024 {
+		err := c.welcomePhoto(ctx, token, params, &msg)
+		var apiErr *APIError
+		if err == nil {
+			return msg.ID, nil
+		}
+		if !errors.As(err, &apiErr) || !(apiErr.Code == 400 || (apiErr.Code == 403 && strings.Contains(strings.ToLower(apiErr.Description), "media"))) {
+			return 0, classify(err)
+		}
+	}
 	err := c.call(ctx, token, "sendMessage", params, &msg, requestTimeout)
 	if err != nil {
 		return 0, classify(err)

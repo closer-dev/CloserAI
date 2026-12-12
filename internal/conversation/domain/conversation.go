@@ -34,7 +34,7 @@ const StartCommand = "/start"
 // DefaultGreeting — приветствие, если владелец не задал своё.
 const DefaultGreeting = "👋 CloserAI · Поддержка\n\nНапишите вопрос, пришлите документ или выберите действие ниже. В меню «Использовать в чате» есть быстрый переход в группу или инлайн-поиск."
 const HelpText = "💬 Как получить помощь\n\n• Напишите вопрос или откройте /faq.\n• Проверьте статус обращения через /status.\n• Позовите специалиста через /operator. Пока ждёте, вызов можно отменить командой /cancel."
-const AttachmentText = "Пока я могу отвечать на текстовые сообщения. Напишите вопрос словами или нажмите /operator."
+const AttachmentText = "Напишите вопрос текстом. Если он по документу, прикрепите PDF, TXT, MD или DOCX как файл. Позвать специалиста можно через /operator."
 const AttachmentLabel = "[Вложение]"
 
 const (
@@ -77,6 +77,7 @@ func (c Conversation) BotReplies() bool { return c.Status == kernel.StatusBot }
 
 // Message — сообщение в диалоге.
 type Message struct {
+	QuotedAnswer   string          `json:"-"`
 	ID             int64           `json:"id"`
 	ConversationID uuid.UUID       `json:"conversation_id"`
 	Sender         kernel.Sender   `json:"sender"`
@@ -151,6 +152,9 @@ type Repository interface {
 	// added == false — сообщение с таким TgMessageID в диалоге уже есть
 	// (Telegram прислал апдейт повторно).
 	AddMessage(ctx context.Context, tenantID uuid.UUID, m Message) (saved Message, added bool, err error)
+	QueueQuestion(context.Context, uuid.UUID, uuid.UUID, int64, string) error
+	Pending(context.Context, uuid.UUID, uuid.UUID, int) ([]Message, error)
+	FinishQuestions(context.Context, uuid.UUID, uuid.UUID, []int64) error
 	GetMessage(ctx context.Context, tenantID, conversationID uuid.UUID, id int64) (Message, error)
 	ReceiveTelegram(ctx context.Context, tenantID, botID uuid.UUID, chatID, messageID int64) (bool, error)
 	LockConversation(ctx context.Context, tenantID, id uuid.UUID) (Conversation, error)

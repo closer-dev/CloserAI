@@ -17,6 +17,7 @@ type Turn struct {
 }
 
 type Request struct {
+	Quotes       []string
 	TenantID     uuid.UUID
 	Scope        kernel.KnowledgeScope
 	SystemPrompt string
@@ -35,5 +36,6 @@ type Result struct {
 }
 
 type Service interface {
+	AnswerSeries(context.Context, Request, []string) ([]kernel.ReplyPart, error)
 	Answer(context.Context, Request) (Result, error)
 }
