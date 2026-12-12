@@ -134,6 +134,10 @@ func (s *Service) orders(ctx context.Context, c kernel.SupportChat, reference st
 	return say(strings.Join(entries, "\n\n")), nil
 }
 
-var orderQuestion = regexp.MustCompile(`(?i)(?:где (?:мой |моя )?(?:заказ|посылка)|(?:статус|статусе) моего заказа|отследить мой заказ)`)
+const personalShipment = `(?:мой заказ|моя посылка|мою посылку)`
+const arrival = `(?:прид[её]т|приедет|прибудет|доставят|привезут|будет доставлен[а]?)`
+
+var orderQuestion = regexp.MustCompile(`(?i)(?:где (?:мой |моя )?(?:заказ|посылка)|(?:статус|статусе) моего заказа|отследить мой заказ|когда (?:мне )?(?:` +
+	arrival + ` ` + personalShipment + `|` + personalShipment + ` ` + arrival + `))(?:$|[^\pL])`)
 
 var orderReference = regexp.MustCompile(`(?i)(?:заказ(?:а)?|посылк[аи])\s+(?:[№#]\s*)?([\pL_0-9-]*[0-9][\pL_0-9-]*)`)

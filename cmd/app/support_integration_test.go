@@ -116,6 +116,8 @@ func (f *supportFixture) desk() {
 	require.Contains(t, f.ask(76, claim), "недействительна")
 	require.NotContains(t, f.ask(76, "/orders"), "ABC-1")
 	require.Contains(t, f.ask(75, "Где мой заказ?"), "Передан курьеру")
+	require.Contains(t, f.ask(75, "Когда придёт мой заказ?"), "TR-15267")
+	require.Contains(t, f.ask(76, "когда придет мой заказ"), "личную ссылку")
 	staff := link("/staff/access", f.operator)
 	require.Contains(t, f.ask(77, staff), "подключены")
 	f.api(f.owner, "PUT", "/desk", `{"remind_minutes":1}`, 200)
