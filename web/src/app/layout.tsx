@@ -6,6 +6,7 @@ import Providers from "./providers";
 
 export const metadata: Metadata = {
   title: { default: "CloserAI", template: "%s · CloserAI" },
+  icons: { icon: "/mark.svg" },
   description: "Рабочее пространство клиентской поддержки",
 };
 

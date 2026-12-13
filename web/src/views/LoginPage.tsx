@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import { Eye, EyeOff } from "lucide-react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -52,7 +51,6 @@ export default function LoginPage() {
 function LoginForm({ to }: { to: string }) {
   const router = useRouter();
   const login = useLogin();
-  const [visible, setVisible] = useState(false);
   const { register, handleSubmit, formState } = useForm({ resolver: zodResolver(loginSchema) });
 
   const onSubmit = handleSubmit((data) => login.mutate(data, { onSuccess: () => router.replace(to) }));
@@ -60,14 +58,8 @@ function LoginForm({ to }: { to: string }) {
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
       <Field label="Email" type="email" placeholder="name@company.ru" autoComplete="email" {...register("email")} error={formState.errors.email?.message} />
-      <div className="password-field">
-        <Field label="Пароль" type={visible ? "text" : "password"} autoComplete="current-password"
-          {...register("password")} error={formState.errors.password?.message} />
-        <button type="button" className="icon-button" aria-label={visible ? "Скрыть пароль" : "Показать пароль"}
-          onClick={() => setVisible((previous) => !previous)}>
-          {visible ? <EyeOff size={17} aria-hidden /> : <Eye size={17} aria-hidden />}
-        </button>
-      </div>
+      <Field label="Пароль" type="password" autoComplete="current-password"
+        {...register("password")} error={formState.errors.password?.message} />
       {login.error && <p className="error text-sm" role="alert">{login.error.message}</p>}
       <SubmitButton pending={login.isPending}>Войти</SubmitButton>
     </form>

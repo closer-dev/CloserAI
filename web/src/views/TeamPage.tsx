@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Users, UserPlus } from "lucide-react";
+import { Info, UserPlus } from "lucide-react";
 import PageHeading from "../components/PageHeading";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -26,7 +26,7 @@ export default function TeamPage() {
 
   return (
     <div className="page-wrap">
-      <PageHeading section="Доступ" title="Команда" description="Участники рабочего пространства и их роли в поддержке." icon={Users} />
+      <PageHeading artwork="team" title="Команда" description="Участники, роли и доступ к рабочему пространству." />
       <div className="panel team-directory">
         <table className="team-table w-full text-sm">
           <thead className="table-head">
@@ -54,7 +54,7 @@ export default function TeamPage() {
         </table>
       </div>
 
-      <p className="mt-3 text-sm text-gray-500">Изменение роли или доступа завершает все сессии сотрудника. Последнего активного владельца отключить или понизить нельзя.</p>
+      <p className="team-hint"><Info size={16} aria-hidden />Изменение роли или доступа завершает все сессии сотрудника. Последнего активного владельца отключить или понизить нельзя.</p>
       {me.data?.role === "owner" && <InviteForm />}
     </div>
   );
@@ -66,7 +66,12 @@ function TeamRow({ user, ownerCount, editable, self }: { user: User; ownerCount:
   const lastOwner = user.is_active && user.role === "owner" && ownerCount <= 1;
   return (
     <tr className="table-row">
-      <td className="px-4 py-2">{user.name}{self && <span className="block text-xs text-gray-500">Это вы</span>}</td>
+      <td className="member">
+        <span className="conversation-avatar" data-hue={user.name.charCodeAt(0) % 5} aria-hidden>
+          {user.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}
+        </span>
+        <span>{user.name}{self && <span className="block text-xs text-gray-500">Это вы</span>}</span>
+      </td>
       <td className="px-4 py-2">{user.email}</td>
       <td className="px-4 py-2">
         {editable ? <form onSubmit={(event) => { event.preventDefault(); update.mutate({ id: user.id, role }); }} className="flex flex-col gap-2">
@@ -100,9 +105,9 @@ function InviteForm() {
   const onSubmit = handleSubmit((data) => create.mutate(data, { onSuccess: () => reset() }));
 
   return (
-    <form onSubmit={onSubmit} className="panel content-card mt-5" noValidate>
+    <form onSubmit={onSubmit} className="panel content-card invitation" noValidate>
       <div className="card-heading mb-4"><span className="summary-icon tone-violet"><UserPlus size={19} aria-hidden /></span><div><h2>Добавить сотрудника</h2><p>Задайте временный пароль и передайте его сотруднику.</p></div></div>
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="invite-fields">
         <Field label="Имя" {...register("name")} error={e.name?.message} />
         <Field label="Email" type="email" {...register("email")} error={e.email?.message} />
         <Field label="Временный пароль" type="password" autoComplete="new-password" {...register("password")} error={e.password?.message} />

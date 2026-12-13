@@ -1,20 +1,21 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowRight, Bot, CheckCircle2, ChevronRight, Clock3, Headphones, MessagesSquare, Search, Send, UserRound } from "lucide-react";
+import { ArrowDown, ArrowLeft, ArrowUpRight, Bot, CheckCheck, ChevronRight, Headphones, Search, Send, UserRound } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe, useUsers } from "../api/auth";
 import { useBots } from "../api/bots";
 import { api, ApiError, post } from "../api/client";
 import Sources, { type Source } from "../components/Sources";
+import Artwork from "../components/Artwork";
 import PageHeading from "../components/PageHeading";
 import { composerMode, mergeMessages, nearLatest } from "../chat-ui";
 
 const statuses = {
-  bot: ["Отвечает бот", "green"],
+  bot: ["Отвечает бот", "violet"],
   waiting_operator: ["Ждёт специалиста", "amber"],
-  operator: ["У специалиста", "violet"],
-  closed: ["Закрыт", "neutral"],
+  operator: ["У специалиста", "blue"],
+  closed: ["Закрыт", "green"],
 };
 const senders = { customer: "Клиент", bot: "Бот", operator: "Специалист", system: "Система" };
 
@@ -39,16 +40,28 @@ interface Message {
 }
 
 const date = new Intl.DateTimeFormat("ru", { dateStyle: "short", timeStyle: "short" });
+const clock = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit" });
+const day = new Intl.DateTimeFormat("ru", { day: "numeric", month: "short" });
+
+function Time({ value }: { value: string }) {
+  const timestamp = new Date(value);
+  const now = new Date();
+  const today = timestamp.toDateString() === now.toDateString();
+  const sameYear = timestamp.getFullYear() === now.getFullYear();
+  const label = today ? clock.format(timestamp) : sameYear ? day.format(timestamp) : timestamp.toLocaleDateString("ru");
+  return <time dateTime={value} title={date.format(timestamp)}>{label}</time>;
+}
+
 const title = (item: Conversation) => [item.first_name, item.last_name].filter(Boolean).join(" ") || (item.username ? "@" + item.username : "Клиент Telegram");
 const control = "control";
 const action = "button button-secondary";
 
 type ConversationList = { items: Conversation[]; has_more: boolean };
 const summary = [
-  { status: "waiting_operator", label: "В очереди", icon: Clock3, tone: "amber" },
-  { status: "bot", label: "Отвечает бот", icon: Bot, tone: "violet" },
-  { status: "operator", label: "У специалиста", icon: Headphones, tone: "green" },
-  { status: "closed", label: "Закрыты", icon: CheckCircle2, tone: "neutral" },
+  { status: "waiting_operator", label: "В очереди", icon: "queue", tone: "amber" },
+  { status: "bot", label: "Отвечает бот", icon: "bot", tone: "violet" },
+  { status: "operator", label: "У специалиста", icon: "headset", tone: "blue" },
+  { status: "closed", label: "Закрыты", icon: "done", tone: "green" },
 ] as const;
 
 function initials(item: Conversation) {
@@ -56,7 +69,7 @@ function initials(item: Conversation) {
 }
 
 function Avatar({ item }: { item: Conversation }) {
-  return <span className="conversation-avatar" aria-hidden>{initials(item) || <UserRound size={17} />}</span>;
+  return <span className="conversation-avatar" data-hue={title(item).charCodeAt(0) % 5} aria-hidden>{initials(item) || <UserRound size={17} />}</span>;
 }
 
 export default function ConversationsPage() {
@@ -99,23 +112,29 @@ export default function ConversationsPage() {
     setDetailOnMobile(false);
   }
 
+  const filtered = Boolean(status || bot || search);
   return (
     <div className="page-wrap conversations-page" data-mobile-detail={detailOnMobile && !!selected}>
-      <PageHeading section="Поддержка" title="Диалоги" description="Следите за ответами бота и подключайтесь, когда клиенту нужен специалист." icon={Headphones} />
+      <PageHeading artwork="messages" title="Диалоги" description="Переписка клиентов с ботами и командой в Telegram." />
       <div className="summary-grid" aria-label="Сводка по диалогам">
-        {summary.map(({ status: value, label, icon: Icon, tone }) => (
-          <button key={value} type="button" className="summary-card" aria-pressed={status === value}
+        {summary.map(({ status: value, label, icon, tone }) => (
+          <button key={value} type="button" className={`summary-card tone-${tone}`} aria-pressed={status === value}
             onClick={() => filterBy(status === value ? "" : value)}>
-            <span className={`summary-icon tone-${tone}`}><Icon size={18} aria-hidden /></span>
+            <Artwork name={icon} />
             <span className="summary-content"><strong>{counts.data ? counts.data[value] ?? 0 : "—"}</strong><span>{label}</span></span>
-            <ArrowRight className="summary-arrow" size={16} aria-hidden />
+            <ArrowUpRight className="summary-arrow" size={16} aria-hidden />
           </button>
         ))}
       </div>
-      <div className="inbox" data-mobile-detail={detailOnMobile && !!selected}>
-        <section aria-label="Список диалогов" className="panel inbox-list">
+      <div className="inbox panel" data-mobile-detail={detailOnMobile && !!selected}>
+        <section aria-label="Список диалогов" className="inbox-list">
           <div className="inbox-tools">
-            <h2>Входящие</h2>
+            <div className="inbox-title">
+              <h2>Входящие</h2>
+              {filtered && <button type="button" onClick={() => {
+                filterBy(""); setBot(""); setSearch(""); setQuery("");
+              }}>Сбросить фильтры</button>}
+            </div>
             <label className="search-control">
               <Search size={17} aria-hidden />
               <input aria-label="Поиск диалога" placeholder="Имя, ник или сообщение" value={search}
@@ -134,14 +153,18 @@ export default function ConversationsPage() {
           </div>
           {list.error && <p className="panel-feedback error" role="alert">{list.error.message}</p>}
           {list.isPending && <p className="panel-feedback">Загружаем диалоги…</p>}
-          {list.data?.items.length === 0 && <p className="panel-feedback">Диалогов по этим фильтрам пока нет.</p>}
+          {list.data?.items.length === 0 && <p className="panel-feedback">{filtered ? "По выбранным фильтрам ничего не найдено." : "Здесь появятся новые обращения."}</p>}
           <ul className="inbox-rows">
             {list.data?.items.map((item) => (
               <li key={item.id} data-status={item.status}>
-                <button type="button" aria-pressed={selected?.id === item.id} onClick={() => { select(item); setDetailOnMobile(true); }}>
+                <button type="button" aria-pressed={selected?.id === item.id} onClick={() => {
+                  select(item);
+                  setDetailOnMobile(true);
+                  if (window.matchMedia("(max-width: 840px)").matches) window.scrollTo(0, 0);
+                }}>
                   <Avatar item={item} />
-                  <span className="inbox-row-text"><strong>{title(item)}</strong><Status value={item.status} /></span>
-                  <span className="inbox-row-date">{date.format(new Date(item.last_message_at))}</span>
+                  <span className="inbox-row-text"><strong title={title(item)}>{title(item)}</strong><Status value={item.status} /></span>
+                  <span className="inbox-row-date"><Time value={item.last_message_at} /></span>
                   <ChevronRight className="inbox-chevron" size={15} aria-hidden />
                 </button>
               </li>
@@ -155,10 +178,10 @@ export default function ConversationsPage() {
         </section>
 
         {selected ? <Chat key={selected.id} selected={selected} mobileOpen={detailOnMobile} onBack={() => setDetailOnMobile(false)} /> : (
-          <section className="panel inbox-detail inbox-empty">
-            <span className="summary-icon tone-violet"><MessagesSquare size={22} aria-hidden /></span>
+          <section className="inbox-detail inbox-empty">
+            <Artwork name="messages" />
             <h2>Переписка</h2>
-            <p>Выберите диалог из списка.</p>
+            <p>{list.data?.items.length ? "Выберите диалог из списка." : "Здесь будет история сообщений клиента."}</p>
           </section>
         )}
       </div>
@@ -241,7 +264,7 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
   }
 
   return (
-    <section aria-label="Переписка" className="panel inbox-detail">
+    <section aria-label="Переписка" className="inbox-detail">
       <header className="chat-header">
         <button type="button" className="icon-button chat-back" onClick={onBack} aria-label="К диалогам"><ArrowLeft size={20} /></button>
         <Avatar item={selected} />
@@ -254,9 +277,9 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           </div>
         </div>
         {conv && conv.status !== "closed" && <div className="chat-actions">
-          {conv.status !== "operator" && <button className="button button-primary" disabled={update.isPending} onClick={() => update.mutate("take")}>Взять диалог</button>}
-          {manage && conv.status !== "bot" && <button className={action} disabled={update.isPending} onClick={() => update.mutate("release")}>Вернуть боту</button>}
-          {manage && <button className={action} disabled={update.isPending} onClick={() => update.mutate("close")}>Закрыть</button>}
+          {conv.status !== "operator" && <button className="button button-primary" disabled={update.isPending} onClick={() => update.mutate("take")}><Headphones size={16} aria-hidden />Взять диалог</button>}
+          {manage && conv.status !== "bot" && <button className={action} disabled={update.isPending} onClick={() => update.mutate("release")}><Bot size={16} aria-hidden />Вернуть боту</button>}
+          {manage && <button className={action} disabled={update.isPending} onClick={() => update.mutate("close")}><CheckCheck size={16} aria-hidden />Закрыть</button>}
         </div>}
       </header>
       <div className="chat-body">
@@ -271,7 +294,10 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           {canLoadOlder && messages[0] && <button disabled={previous.isPending} onClick={() => previous.mutate(messages[0].id)} className={action}>Ранние сообщения</button>}
           {messages.map((message) => (
             <article key={message.id} className={`message message-${message.sender}`}>
-              {message.sender !== "system" && <p className="message-label">{senders[message.sender]} <span>{date.format(new Date(message.created_at))}</span></p>}
+              {message.sender !== "system" && <p className="message-label">
+                {message.sender === "bot" && <Bot size={14} aria-hidden />}
+                {message.sender === "operator" && <Headphones size={14} aria-hidden />}
+                {senders[message.sender]} <span><time dateTime={message.created_at}>{date.format(new Date(message.created_at))}</time></span></p>}
               <p className="message-text">{message.text}</p>
               <Sources sources={message.sources} />
             </article>
@@ -294,8 +320,8 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           send.mutate(value);
         }}>
           <textarea ref={composer} aria-label="Ответ клиенту" placeholder={selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} readOnly={send.isPending} onChange={(event) => setText(event.target.value)} rows={2} maxLength={16000} className={control} />
-          <button disabled={!text.trim() || send.isPending || update.isPending} className="button button-primary">
-            <Send size={15} aria-hidden />{send.isPending ? "Отправляем…" : "Отправить"}
+          <button aria-label="Отправить ответ" disabled={!text.trim() || send.isPending || update.isPending} className="button button-primary">
+            <Send size={18} aria-hidden /><span>{send.isPending ? "Отправляем…" : "Отправить"}</span>
           </button>
         </form>
       )}

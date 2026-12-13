@@ -1,6 +1,7 @@
 "use client";
 
-import { Bot as BotIcon, Plus, SquareArrowOutUpRight } from "lucide-react";
+import { Bot as BotIcon, Plus, ArrowUpRight, KeyRound, Power, SlidersHorizontal } from "lucide-react";
+import ConfirmAction from "../components/ConfirmAction";
 import PageHeading from "../components/PageHeading";
 import { useId, useState, type Ref, type TextareaHTMLAttributes } from "react";
 import { useForm } from "react-hook-form";
@@ -33,7 +34,7 @@ export default function SettingsPage() {
 
   return (
     <div className="page-wrap">
-      <PageHeading section="Каналы" title="Telegram-боты" description="Подключайте ботов и настраивайте, как они отвечают и передают диалоги." icon={BotIcon} />
+      <PageHeading artwork="bot" title="Telegram-боты" description="Подключение и настройка ботов поддержки." />
 
       {bots.isPending && <p className="mt-6 text-sm text-gray-500">Загрузка…</p>}
       {bots.error && <p className="mt-6 text-sm text-red-600">{bots.error.message}</p>}
@@ -41,7 +42,7 @@ export default function SettingsPage() {
       {bots.data?.map((b) => <BotCard key={b.id} bot={b} editable={isOwner} />)}
 
       {bots.data && bots.data.length === 0 && !isOwner && (
-        <p className="mt-6 rounded-lg border bg-white p-4 text-sm text-gray-600">
+        <p className="panel content-card text-sm text-gray-600">
           Бот ещё не подключён. Подключить его может владелец компании.
         </p>
       )}
@@ -82,8 +83,8 @@ function ConnectForm({ first }: { first: boolean }) {
   );
 
   return (
-    <form onSubmit={onSubmit} className="panel content-card mt-5" noValidate>
-      <h2 className="font-medium">Подключить бота</h2>
+    <form onSubmit={onSubmit} className="panel content-card bot-connect" noValidate>
+      <h2><Plus size={20} aria-hidden />Подключить бота</h2>
       <ol className="mt-2 mb-4 list-decimal space-y-1 pl-5 text-sm text-gray-600">
         <li>
           Откройте{" "}
@@ -122,7 +123,7 @@ function BotCard({ bot, editable }: { bot: Bot; editable: boolean }) {
     <section className="panel bot-card">
       <header className="bot-card-top">
         <div className="card-heading"><span className="summary-icon tone-violet"><BotIcon size={20} aria-hidden /></span>
-          <div><h2><a href={bot.link} target="_blank" rel="noreferrer" className="bot-link">@{bot.username}<SquareArrowOutUpRight size={14} aria-hidden /></a></h2>
+          <div><h2><a href={bot.link} target="_blank" rel="noreferrer" className="bot-link">@{bot.username}<ArrowUpRight size={14} aria-hidden /></a></h2>
           <p>Подключён {new Date(bot.created_at).toLocaleDateString("ru-RU")}</p></div>
         </div>
         <div className="flex items-center gap-3">
@@ -132,7 +133,7 @@ function BotCard({ bot, editable }: { bot: Bot; editable: boolean }) {
       </header>
       <SettingsForm bot={bot} editable={editable} />
       {editable && (
-        <footer className="flex flex-wrap items-start justify-between gap-4 border-t p-4">
+        <footer className="bot-footer">
           <ReplaceToken bot={bot} />
           <DeleteBot bot={bot} />
         </footer>
@@ -144,9 +145,7 @@ function BotCard({ bot, editable }: { bot: Bot; editable: boolean }) {
 function StatusBadge({ active }: { active: boolean }) {
   return (
     <span
-      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-        active ? "bg-green-100 text-green-800" : "bg-gray-100 text-gray-600"
-      }`}
+      className={`status-pill tone-${active ? "green" : "neutral"}`}
     >
       {active ? "Отвечает клиентам" : "Выключен"}
     </span>
@@ -161,9 +160,9 @@ function ToggleActive({ bot }: { bot: Bot }) {
         type="button"
         disabled={update.isPending}
         onClick={() => update.mutate({ is_active: !bot.is_active })}
-        className="rounded border px-3 py-1 text-sm hover:bg-gray-50 disabled:opacity-50"
+        className="button button-secondary"
       >
-        {bot.is_active ? "Выключить" : "Включить"}
+        <Power size={15} aria-hidden />{bot.is_active ? "Выключить" : "Включить"}
       </button>
       {update.error && <span className="text-xs text-red-600">{update.error.message}</span>}
     </>
@@ -185,24 +184,24 @@ function SettingsForm({ bot, editable }: { bot: Bot; editable: boolean }) {
   const onSubmit = handleSubmit((data) => update.mutate(data, { onSuccess: (b) => reset(b) }));
 
   return (
-    <form onSubmit={onSubmit} className="space-y-4 p-4" noValidate>
-      <fieldset disabled={!editable} className="space-y-4">
+    <form onSubmit={onSubmit} className="bot-form" noValidate>
+      <fieldset disabled={!editable} className="bot-fields">
         <TextArea
           label="Приветствие"
-          hint="Отправляется клиенту, когда он открывает бота (/start). Пусто — стандартное приветствие."
+          hint="Сообщение при запуске бота. Оставьте поле пустым для стандартного приветствия."
           rows={2}
           {...register("greeting")}
           error={e.greeting?.message}
         />
         <TextArea
           label="Инструкция для бота"
-          hint="Как боту общаться с клиентами: тон, о чём говорить, чего избегать."
+          hint="Опишите тон общения, темы и ограничения."
           rows={5}
           {...register("system_prompt")}
           error={e.system_prompt?.message}
         />
         <div className="threshold-control">
-          <label htmlFor={bot.id + "-threshold"}>Порог передачи оператору
+          <label htmlFor={bot.id + "-threshold"}><SlidersHorizontal size={17} aria-hidden />Порог передачи оператору
             <output htmlFor={bot.id + "-threshold"}>{watch("handoff_threshold").toLocaleString("ru-RU")}</output>
           </label>
           <input id={bot.id + "-threshold"} type="range" min="0" max="1" step="0.01"
@@ -232,7 +231,7 @@ function ReplaceToken({ bot }: { bot: Bot }) {
   if (!open) {
     return (
       <button type="button" onClick={() => setOpen(true)} className="text-sm text-gray-600 hover:text-gray-900">
-        <span aria-hidden="true">•••• ••••　</span>Сменить токен
+        <KeyRound size={16} aria-hidden />Сменить токен
       </button>
     );
   }
@@ -271,21 +270,13 @@ function ReplaceToken({ bot }: { bot: Bot }) {
 
 function DeleteBot({ bot }: { bot: Bot }) {
   const remove = useDeleteBot(bot.id);
-  const onClick = () => {
-    if (window.confirm(`Отключить @${bot.username}? Все диалоги этого бота будут удалены.`)) {
-      remove.mutate();
-    }
-  };
   return (
     <div className="text-right">
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={remove.isPending}
-        className="text-sm text-red-600 hover:text-red-800 disabled:opacity-50"
-      >
+      <ConfirmAction danger title={`Отключить @${bot.username}?`} action="Отключить"
+        message="Все диалоги этого бота будут удалены." disabled={remove.isPending}
+        onConfirm={() => remove.mutate()}>
         Отключить бота
-      </button>
+      </ConfirmAction>
       {remove.error && <p className="text-xs text-red-600">{remove.error.message}</p>}
     </div>
   );

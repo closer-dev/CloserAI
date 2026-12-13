@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { BookOpen, CheckCircle2, FileText, FlaskConical, LoaderCircle, RotateCw } from "lucide-react";
+import { CheckCircle2, FileText, Sparkles, LoaderCircle, RotateCw, Play } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../api/auth";
 import { useBots } from "../api/bots";
 import { api, del, patch, post } from "../api/client";
 import Sources, { type Source } from "../components/Sources";
 import DocumentUpload from "../components/DocumentUpload";
+import ConfirmAction from "../components/ConfirmAction";
 import PageHeading from "../components/PageHeading";
 import { handoffExplanation } from "../knowledge-ui";
 
@@ -73,10 +74,10 @@ export default function KnowledgePage() {
 
   return (
     <div className="page-wrap">
-      <PageHeading section="Источники" title="База знаний" description="Управляйте документами, по которым отвечает бот, и проверяйте его ответы." icon={BookOpen} />
-      <div className="content-grid">
+      <PageHeading artwork="knowledge" title="База знаний" description="Документы для ответов бота и проверка по источникам." />
+      <div className="content-grid knowledge-grid">
         <section className="panel content-card">
-          <div className="card-heading"><span className="summary-icon tone-violet"><FileText size={20} aria-hidden /></span><div><h2>Документы</h2><p>{documents.data ? `Готово к поиску: ${documents.data.filter((doc) => doc.status === "ready").length} из ${documents.data.length}` : "Файлы рабочего пространства"}</p></div></div>
+          <div className="card-heading"><span className="summary-icon tone-violet"><FileText size={20} aria-hidden /></span><div><h2>Документы</h2><p>{documents.data ? `Готово к поиску · ${documents.data.filter((doc) => doc.status === "ready").length} из ${documents.data.length}` : "Файлы рабочего пространства"}</p></div></div>
           {owner && (
             <DocumentUpload pending={upload.isPending} onUpload={(body, done) => upload.mutate(body, { onSuccess: done })} />
           )}
@@ -89,7 +90,7 @@ export default function KnowledgePage() {
           {(upload.error || remove.error || retry.error || publication.error || documents.error) && <p className="my-3 text-sm text-rose-700" role="alert">{(upload.error || remove.error || retry.error || publication.error || documents.error)?.message}</p>}
           {documents.isPending && <p className="mt-4 text-sm text-slate-500">Загружаем список…</p>}
           {documents.data?.length === 0 && <p className="mt-4 text-sm text-slate-500">Документов пока нет.</p>}
-          <ul className="divide-y divide-slate-100">
+          <ul className="document-list">
             {documents.data?.map((doc) => (
               <li key={doc.id} className="document-row">
                 <span className="file-icon"><FileText size={17} aria-hidden /></span>
@@ -107,23 +108,20 @@ export default function KnowledgePage() {
                   {doc.index_retryable && <button type="button" className="document-retry" disabled={retry.isPending} onClick={() => retry.mutate(doc.id)}>
                     <RotateCw size={14} aria-hidden />Повторить индексацию
                   </button>}
-                  {(doc.status === "ready" || doc.published) && (
-                    <button
-                      type="button"
-                      className="text-xs font-medium text-indigo-700 hover:underline disabled:opacity-50"
-                      disabled={publication.isPending}
-                      onClick={() => {
-                        if (doc.published || window.confirm("Бот сможет цитировать этот документ в любых группах, гостевых и инлайн-ответах. Опубликовать?")) {
-                          publication.mutate(doc);
-                        }
-                      }}
-                    >
-                      {doc.published ? "Снять публикацию" : "Разрешить в группах"}
-                    </button>
+                  {doc.published ? (
+                    <button type="button" className="action-link" disabled={publication.isPending}
+                      onClick={() => publication.mutate(doc)}>Снять публикацию</button>
+                  ) : doc.status === "ready" && (
+                    <ConfirmAction title="Разрешить ответы в группах?" action="Опубликовать"
+                      message={`Бот сможет цитировать «${doc.title}» в любых группах, гостевых и инлайн-ответах.`}
+                      onConfirm={() => publication.mutate(doc)} disabled={publication.isPending}>
+                      Разрешить в группах
+                    </ConfirmAction>
                   )}
-                  <button type="button" disabled={remove.isPending} className="text-xs font-medium text-rose-700 hover:underline" onClick={() => {
-                    if (window.confirm("Удалить документ «" + doc.title + "»?")) remove.mutate(doc.id);
-                  }}>Удалить</button>
+                  <ConfirmAction danger title="Удалить документ?" message={`«${doc.title}» будет удалён из базы знаний.`}
+                    action="Удалить" onConfirm={() => remove.mutate(doc.id)} disabled={remove.isPending}>
+                    Удалить
+                  </ConfirmAction>
                 </div>}
               </li>
             ))}
@@ -132,7 +130,7 @@ export default function KnowledgePage() {
 
         {owner && (
           <section className="panel content-card sandbox-card">
-            <div className="card-heading"><span className="summary-icon tone-green"><FlaskConical size={20} aria-hidden /></span><div><h2>Проверка ответа</h2><p>Проверьте ответ и источники перед отправкой клиенту.</p></div></div>
+            <div className="card-heading"><span className="summary-icon tone-green"><Sparkles size={20} aria-hidden /></span><div><h2>Проверка ответа</h2><p>Ответ увидите только вы.</p></div></div>
             <form onSubmit={(event) => {
               event.preventDefault();
               const value = question.trim();
@@ -150,7 +148,7 @@ export default function KnowledgePage() {
                 <textarea maxLength={4096} required rows={3} value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Сколько занимает доставка?" className="control resize-y font-normal" />
               </label>
               <button disabled={test.isPending || !question.trim()} className="button button-primary w-fit">
-                {test.isPending && <LoaderCircle size={16} className="pending-spinner" aria-hidden />}
+                {test.isPending ? <LoaderCircle size={16} className="pending-spinner" aria-hidden /> : <Play size={15} aria-hidden />}
                 {test.isPending ? "Бот ищет ответ…" : "Проверить"}
               </button>
             </form>

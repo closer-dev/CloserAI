@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 44" fill="none">
+  <defs>
+    <linearGradient id="alloy" x1="0" y1="0" x2=".93" y2="1">
+      <stop stop-color="#ab88ff"/><stop offset=".22" stop-color="#fff7ff"/>
+      <stop offset=".47" stop-color="#ecb3ed"/><stop offset=".67" stop-color="#a079f1"/>
+      <stop offset=".87" stop-color="#ffedff"/><stop offset="1" stop-color="#bea1fc"/>
+    </linearGradient>
+  </defs>
+  <g stroke="url(#alloy)" stroke-width="3.45" transform="rotate(34 23 22)">
+    <ellipse cx="14" cy="22" rx="7.9" ry="16.7"/>
+    <ellipse cx="23" cy="22" rx="7.9" ry="20"/>
+    <ellipse cx="32" cy="22" rx="7.9" ry="16.7"/>
+  </g>
+</svg>

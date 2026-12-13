@@ -1,20 +1,17 @@
-import type { ComponentType, ReactNode } from "react";
+import Artwork, { type ArtworkName } from "./Artwork";
 
-export default function PageHeading({ section, title, description, icon: Icon, children }: {
-  section: string;
+export default function PageHeading({ title, description, artwork }: {
   title: string;
   description: string;
-  icon: ComponentType<{ size?: number; strokeWidth?: number; "aria-hidden"?: boolean }>;
-  children?: ReactNode;
+  artwork: ArtworkName;
 }) {
   return (
     <header className="page-heading">
+      <Artwork name={artwork} />
       <div>
-        <div className="section-label"><Icon size={16} strokeWidth={1.8} aria-hidden />{section}</div>
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
-      {children}
     </header>
   );
 }
