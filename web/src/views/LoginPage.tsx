@@ -34,8 +34,8 @@ export default function LoginPage() {
   if (me.data) return <SessionRedirect href={from} />;
 
   return (
-    <AuthFrame>
-      <h1>{mode === "login" ? "Вход в CloserAI" : "Создать компанию"}</h1>
+    <AuthFrame onModeChange={setMode} openOnArrival={from !== "/"}>
+      <h2 id="auth-title">{mode === "login" ? "Вход в CloserAI" : "Регистрация"}</h2>
       <p className="auth-description">{mode === "login" ? "Войдите в рабочее пространство поддержки." : "Настройте пространство для своей команды."}</p>
       <div className="auth-switch" data-mode={mode} aria-label="Тип доступа">
         {(["login", "register"] as const).map((value) => (
