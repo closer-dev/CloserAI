@@ -33,17 +33,18 @@ export default function LoginPage() {
   if (me.data) return <SessionRedirect href={from} />;
 
   return (
-    <AuthFrame onModeChange={setMode} openOnArrival={from !== "/"}>
-      <h2 id="auth-title">{mode === "login" ? "Вход в CloserAI" : "Регистрация"}</h2>
-      <p className="auth-description">{mode === "login" ? "Войдите в рабочее пространство поддержки." : "Настройте пространство для своей команды."}</p>
-      <div className="auth-switch" data-mode={mode} aria-label="Тип доступа">
-        {(["login", "register"] as const).map((value) => (
-          <button key={value} type="button" onClick={() => setMode(value)} aria-pressed={mode === value}>
-            {value === "login" ? "Вход" : "Регистрация"}
-          </button>
-        ))}
-      </div>
+    <AuthFrame>
+      <h1>{mode === "login" ? "Вход в кабинет" : "Регистрация"}</h1>
+      <p className="auth-description">
+        {mode === "login" ? "Укажите рабочую почту и пароль." : "Создайте пространство для своей команды."}
+      </p>
       {mode === "login" ? <LoginForm to={from} /> : <RegisterForm to={from} />}
+      <p className="auth-switch">
+        {mode === "login" ? "Нет аккаунта?" : "Уже есть аккаунт?"}{" "}
+        <button type="button" onClick={() => setMode(mode === "login" ? "register" : "login")}>
+          {mode === "login" ? "Зарегистрироваться" : "Войти"}
+        </button>
+      </p>
     </AuthFrame>
   );
 }
@@ -58,7 +59,7 @@ function LoginForm({ to }: { to: string }) {
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-4" noValidate>
       <Field label="Email" type="email" placeholder="name@company.ru" autoComplete="email" {...register("email")} error={formState.errors.email?.message} />
-      <Field label="Пароль" type="password" autoComplete="current-password"
+      <Field label="Пароль" type="password" placeholder="Введите пароль" autoComplete="current-password"
         {...register("password")} error={formState.errors.password?.message} />
       {login.error && <p className="error text-sm" role="alert">{login.error.message}</p>}
       <SubmitButton pending={login.isPending}>Войти</SubmitButton>

@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Info, UserPlus } from "lucide-react";
+import { Info, UserPlus, Search } from "lucide-react";
+import ActionDialog from "../components/ActionDialog";
 import PageHeading from "../components/PageHeading";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -22,12 +23,26 @@ const schema = z.object({
 export default function TeamPage() {
   const me = useMe();
   const users = useUsers();
+  const [query, setQuery] = useState("");
+  const matches = users.data?.filter((person) =>
+    [person.name, person.email].some((value) => value.toLowerCase().includes(query.trim().toLowerCase())),
+  );
   const ownerCount = users.data?.filter((u) => u.is_active && u.role === "owner").length ?? 0;
 
   return (
     <div className="page-wrap">
-      <PageHeading artwork="team" title="Команда" description="Участники, роли и доступ к рабочему пространству." />
+      <PageHeading title="Команда" description="Участники, роли и доступ к рабочему пространству.">
+        {me.data?.role === "owner" && <ActionDialog title="Добавить сотрудника">{() => <InviteForm />}</ActionDialog>}
+      </PageHeading>
       <div className="panel team-directory">
+        <div className="directory-head">
+          <h2>Сотрудники <span>{users.data?.length}</span></h2>
+          <label className="search-control">
+            <Search size={17} aria-hidden />
+            <input type="search" placeholder="Имя или почта" aria-label="Поиск сотрудника"
+              value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+        </div>
         <table className="team-table w-full text-sm">
           <thead className="table-head">
             <tr>
@@ -47,7 +62,8 @@ export default function TeamPage() {
               </tr>
             )}
             {users.isError && <tr><td colSpan={5} className="panel-feedback error" role="alert">{users.error.message}</td></tr>}
-            {users.data?.map((u) => (
+            {matches?.length === 0 && <tr><td colSpan={5} className="panel-feedback">Сотрудники не найдены.</td></tr>}
+            {matches?.map((u) => (
               <TeamRow key={`${u.id}:${u.role}:${u.is_active}`} user={u} ownerCount={ownerCount} editable={me.data?.role === "owner"} self={me.data?.id === u.id} />
             ))}
           </tbody>
@@ -55,7 +71,6 @@ export default function TeamPage() {
       </div>
 
       <p className="team-hint"><Info size={16} aria-hidden />Изменение роли или доступа завершает все сессии сотрудника. Последнего активного владельца отключить или понизить нельзя.</p>
-      {me.data?.role === "owner" && <InviteForm />}
     </div>
   );
 }
@@ -105,7 +120,7 @@ function InviteForm() {
   const onSubmit = handleSubmit((data) => create.mutate(data, { onSuccess: () => reset() }));
 
   return (
-    <form onSubmit={onSubmit} className="panel content-card invitation" noValidate>
+    <form onSubmit={onSubmit} className="content-card invitation" noValidate>
       <div className="card-heading mb-4"><span className="summary-icon tone-violet"><UserPlus size={19} aria-hidden /></span><div><h2>Добавить сотрудника</h2><p>Задайте временный пароль и передайте его сотруднику.</p></div></div>
       <div className="invite-fields">
         <Field label="Имя" {...register("name")} error={e.name?.message} />

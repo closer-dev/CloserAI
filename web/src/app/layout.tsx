@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
-import "@fontsource-variable/manrope";
+import "@fontsource-variable/onest";
+import "@fontsource/lora/cyrillic-400-italic.css";
+import "@fontsource/lora/latin-400-italic.css";
 import "../index.css";
 import Providers from "./providers";
 

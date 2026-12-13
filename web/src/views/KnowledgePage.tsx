@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { CheckCircle2, FileText, Sparkles, LoaderCircle, RotateCw, Play } from "lucide-react";
+import { UploadCloud, Search, CheckCircle2, FileText, Sparkles, LoaderCircle, RotateCw, Play } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe } from "../api/auth";
 import { useBots } from "../api/bots";
@@ -9,6 +9,7 @@ import { api, del, patch, post } from "../api/client";
 import Sources, { type Source } from "../components/Sources";
 import DocumentUpload from "../components/DocumentUpload";
 import ConfirmAction from "../components/ConfirmAction";
+import ActionDialog from "../components/ActionDialog";
 import PageHeading from "../components/PageHeading";
 import { handoffExplanation } from "../knowledge-ui";
 
@@ -69,18 +70,40 @@ export default function KnowledgePage() {
       question: input.question, ...(input.botID ? { bot_id: input.botID } : {}),
     }),
   });
+  const [query, setQuery] = useState("");
+  const [preview, setPreview] = useState(false);
+  const matches = documents.data?.filter((doc) =>
+    [doc.title, doc.filename].some((value) => value.toLowerCase().includes(query.trim().toLowerCase())),
+  );
   const accepted = upload.data && documents.data?.find((doc) => doc.id === upload.data.id);
   const explanation = test.data?.handoff ? handoffExplanation(test.data.handoff_reason, test.data.failure_stage) : null;
 
   return (
     <div className="page-wrap">
-      <PageHeading artwork="knowledge" title="База знаний" description="Документы для ответов бота и проверка по источникам." />
-      <div className="content-grid knowledge-grid">
+      <PageHeading title="База знаний" description="Документы для ответов бота и проверка по источникам.">
+        {owner && <ActionDialog title="Загрузить документ">{(close) => (
+          <section className="content-card">
+            <h2><UploadCloud size={21} aria-hidden />Загрузить документ</h2>
+            <DocumentUpload pending={upload.isPending} onUpload={(body, done) => upload.mutate(body, {
+              onSuccess: () => { done(); setQuery(""); setPreview(false); close(); },
+            })} />
+            {upload.error && <p className="error" role="alert">{upload.error.message}</p>}
+          </section>
+        )}</ActionDialog>}
+      </PageHeading>
+      {owner && <div className="knowledge-switch" role="group" aria-label="Раздел базы знаний">
+        <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Документы</button>
+        <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Проверка ответа</button>
+      </div>}
+      <div className="content-grid knowledge-grid" data-preview={owner && preview}>
         <section className="panel content-card">
           <div className="card-heading"><span className="summary-icon tone-violet"><FileText size={20} aria-hidden /></span><div><h2>Документы</h2><p>{documents.data ? `Готово к поиску · ${documents.data.filter((doc) => doc.status === "ready").length} из ${documents.data.length}` : "Файлы рабочего пространства"}</p></div></div>
-          {owner && (
-            <DocumentUpload pending={upload.isPending} onUpload={(body, done) => upload.mutate(body, { onSuccess: done })} />
-          )}
+          <label className="search-control">
+            <Search size={17} aria-hidden />
+            <input type="search" aria-label="Поиск документа" placeholder="Поиск по названию или файлу"
+              value={query} onChange={(event) => setQuery(event.target.value)} />
+          </label>
+          {matches?.length === 0 && !!documents.data?.length && <p className="panel-feedback">Документы не найдены.</p>}
           {accepted && <p className="upload-receipt" role="status">
             <CheckCircle2 size={16} aria-hidden />
             <span>Файл «{accepted.filename}» принят. {accepted.status === "ready" ? "Уже доступен для поиска." :
@@ -91,9 +114,9 @@ export default function KnowledgePage() {
           {documents.isPending && <p className="mt-4 text-sm text-slate-500">Загружаем список…</p>}
           {documents.data?.length === 0 && <p className="mt-4 text-sm text-slate-500">Документов пока нет.</p>}
           <ul className="document-list">
-            {documents.data?.map((doc) => (
+            {matches?.map((doc) => (
               <li key={doc.id} className="document-row">
-                <span className="file-icon"><FileText size={17} aria-hidden /></span>
+                <span className="file-icon">{doc.filename.split(".").at(-1)?.toUpperCase().slice(0, 4)}</span>
                 <div className="document-name">
                   <p className="text-sm font-semibold">{doc.title}</p>
                   <p className="break-all text-xs text-gray-500">{doc.filename}</p>

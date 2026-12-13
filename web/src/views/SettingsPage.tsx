@@ -2,6 +2,7 @@
 
 import { Bot as BotIcon, Plus, ArrowUpRight, KeyRound, Power, SlidersHorizontal } from "lucide-react";
 import ConfirmAction from "../components/ConfirmAction";
+import ActionDialog from "../components/ActionDialog";
 import PageHeading from "../components/PageHeading";
 import { useId, useState, type Ref, type TextareaHTMLAttributes } from "react";
 import { useForm } from "react-hook-form";
@@ -31,15 +32,37 @@ export default function SettingsPage() {
   const me = useMe();
   const bots = useBots();
   const isOwner = me.data?.role === "owner";
+  const [chosen, setChosen] = useState("");
+  const active = bots.data?.find((bot) => bot.id === chosen) ?? bots.data?.[0];
 
   return (
     <div className="page-wrap">
-      <PageHeading artwork="bot" title="Telegram-боты" description="Подключение и настройка ботов поддержки." />
+      <PageHeading title="Telegram-боты" description="Подключение и настройка ботов поддержки.">
+        {active && isOwner && <ActionDialog title="Подключить бота">{(close) =>
+          <ConnectForm onConnected={(bot) => { setChosen(bot.id); close(); }} />
+        }</ActionDialog>}
+      </PageHeading>
 
       {bots.isPending && <p className="mt-6 text-sm text-gray-500">Загрузка…</p>}
       {bots.error && <p className="mt-6 text-sm text-red-600">{bots.error.message}</p>}
 
-      {bots.data?.map((b) => <BotCard key={b.id} bot={b} editable={isOwner} />)}
+      {active && (
+        <>
+          {bots.data && bots.data.length > 1 && (
+            <div className="bot-picker" role="group" aria-label="Выбор бота">
+              {bots.data.map((bot) => (
+                <button key={bot.id} type="button" aria-pressed={active.id === bot.id} onClick={() => setChosen(bot.id)}>
+                  <BotIcon size={17} aria-hidden />
+                  <span>@{bot.username}</span>
+                </button>
+              ))}
+            </div>
+          )}
+          {bots.data?.map((bot) => (
+            <div key={bot.id} hidden={bot.id !== active.id}><BotCard bot={bot} editable={isOwner} /></div>
+          ))}
+        </>
+      )}
 
       {bots.data && bots.data.length === 0 && !isOwner && (
         <p className="panel content-card text-sm text-gray-600">
@@ -47,37 +70,24 @@ export default function SettingsPage() {
         </p>
       )}
 
-      {bots.data && isOwner && <ConnectForm first={bots.data.length === 0} />}
+      {bots.data && !active && isOwner && <ConnectForm onConnected={(bot) => setChosen(bot.id)} />}
     </div>
   );
 }
 
 // ---------- подключение ----------
 
-function ConnectForm({ first }: { first: boolean }) {
+function ConnectForm({ onConnected }: { onConnected: (bot: Bot) => void }) {
   const connect = useConnectBot();
-  const [open, setOpen] = useState(first);
   const { register, handleSubmit, formState, reset } = useForm({
     resolver: zodResolver(z.object({ token })),
   });
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="button button-secondary mt-5"
-      >
-        <Plus size={17} aria-hidden />Подключить ещё одного бота
-      </button>
-    );
-  }
-
   const onSubmit = handleSubmit((data) =>
     connect.mutate(data, {
-      onSuccess: () => {
+      onSuccess: (bot) => {
         reset();
-        setOpen(false);
+        onConnected(bot);
       },
     }),
   );
@@ -106,11 +116,6 @@ function ConnectForm({ first }: { first: boolean }) {
       {connect.error && <p className="mt-3 text-sm text-red-600">{connect.error.message}</p>}
       <div className="mt-4 flex items-center gap-3">
         <SubmitButton pending={connect.isPending}>Подключить</SubmitButton>
-        {!first && (
-          <button type="button" onClick={() => setOpen(false)} className="text-sm text-gray-500 hover:text-gray-900">
-            Отмена
-          </button>
-        )}
       </div>
     </form>
   );
@@ -186,13 +191,19 @@ function SettingsForm({ bot, editable }: { bot: Bot; editable: boolean }) {
   return (
     <form onSubmit={onSubmit} className="bot-form" noValidate>
       <fieldset disabled={!editable} className="bot-fields">
-        <TextArea
-          label="Приветствие"
-          hint="Сообщение при запуске бота. Оставьте поле пустым для стандартного приветствия."
-          rows={2}
-          {...register("greeting")}
-          error={e.greeting?.message}
-        />
+        <div className="bot-greeting">
+          <TextArea
+            label="Приветствие"
+            hint="Сообщение при запуске бота. Оставьте поле пустым для стандартного приветствия."
+            rows={2}
+            {...register("greeting")}
+            error={e.greeting?.message}
+          />
+          {watch("greeting")?.trim() && <div className="greeting-preview">
+            <span>@{bot.username}</span>
+            <p>{watch("greeting")}</p>
+          </div>}
+        </div>
         <TextArea
           label="Инструкция для бота"
           hint="Опишите тон общения, темы и ограничения."

@@ -1,14 +1,13 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowLeft, ArrowUpRight, Bot, CheckCheck, ChevronRight, Headphones, Search, Send, UserRound } from "lucide-react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDown, ArrowLeft, Bot, CheckCheck, Headphones, Search, Send, UserRound } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMe, useUsers } from "../api/auth";
 import { useBots } from "../api/bots";
 import { api, ApiError, post } from "../api/client";
 import Sources, { type Source } from "../components/Sources";
 import Artwork from "../components/Artwork";
-import PageHeading from "../components/PageHeading";
 import { composerMode, mergeMessages, nearLatest } from "../chat-ui";
 
 const statuses = {
@@ -115,36 +114,32 @@ export default function ConversationsPage() {
   const filtered = Boolean(status || bot || search);
   return (
     <div className="page-wrap conversations-page" data-mobile-detail={detailOnMobile && !!selected}>
-      <PageHeading artwork="messages" title="Диалоги" description="Переписка клиентов с ботами и командой в Telegram." />
-      <div className="summary-grid" aria-label="Сводка по диалогам">
-        {summary.map(({ status: value, label, icon, tone }) => (
-          <button key={value} type="button" className={`summary-card tone-${tone}`} aria-pressed={status === value}
-            onClick={() => filterBy(status === value ? "" : value)}>
-            <Artwork name={icon} />
-            <span className="summary-content"><strong>{counts.data ? counts.data[value] ?? 0 : "—"}</strong><span>{label}</span></span>
-            <ArrowUpRight className="summary-arrow" size={16} aria-hidden />
-          </button>
-        ))}
-      </div>
-      <div className="inbox panel" data-mobile-detail={detailOnMobile && !!selected}>
+      <div className="inbox" data-mobile-detail={detailOnMobile && !!selected}>
         <section aria-label="Список диалогов" className="inbox-list">
           <div className="inbox-tools">
             <div className="inbox-title">
-              <h2>Входящие</h2>
+              <h1>Диалоги</h1>
               {filtered && <button type="button" onClick={() => {
                 filterBy(""); setBot(""); setSearch(""); setQuery("");
               }}>Сбросить фильтры</button>}
             </div>
             <label className="search-control">
-              <Search size={17} aria-hidden />
-              <input aria-label="Поиск диалога" placeholder="Имя, ник или сообщение" value={search}
+              <Search size={18} aria-hidden />
+              <input type="search" aria-label="Поиск диалога" placeholder="Поиск по диалогам" value={search}
                 onChange={(event) => setSearch(event.target.value)} maxLength={200} />
             </label>
+            <div className="summary-grid" role="group" aria-label="Статус диалога">
+              {summary.map(({ status: value, label, icon, tone }) => (
+                <button key={value} type="button" className={`queue-filter tone-${tone}`} aria-pressed={status === value}
+                  onClick={() => filterBy(status === value ? "" : value)}>
+                  <Artwork name={icon} />
+                  {label}
+                  <strong>{counts.data ? counts.data[value] ?? 0 : "—"}</strong>
+                </button>
+              ))}
+            </div>
             <div className="inbox-filters">
-              <select aria-label="Статус" className={control} value={status} onChange={(event) => filterBy(event.target.value)}>
-                <option value="">Все статусы</option>
-                {Object.entries(statuses).map(([value, [label]]) => <option key={value} value={value}>{label}</option>)}
-              </select>
+              <button type="button" aria-pressed={!status} onClick={() => filterBy("")}>Все статусы</button>
               <select aria-label="Бот" className={control} value={bot} onChange={(event) => { setBot(event.target.value); setPage(1); }}>
                 <option value="">Все боты</option>
                 {bots.data?.map((item) => <option key={item.id} value={item.id}>@{item.username}</option>)}
@@ -165,7 +160,6 @@ export default function ConversationsPage() {
                   <Avatar item={item} />
                   <span className="inbox-row-text"><strong title={title(item)}>{title(item)}</strong><Status value={item.status} /></span>
                   <span className="inbox-row-date"><Time value={item.last_message_at} /></span>
-                  <ChevronRight className="inbox-chevron" size={15} aria-hidden />
                 </button>
               </li>
             ))}
@@ -273,7 +267,7 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           <div className="chat-tags">
             <Status value={conv?.status ?? selected.status} />
             {assignee && assigneeName && <span className="assignee-name">{assigneeName}</span>}
-            <span className="status-pill tone-neutral">{selected.demo ? "Демо-диалог" : "Telegram"}</span>
+            <span className="chat-channel">{selected.demo ? "Демо-диалог" : "Telegram"}</span>
           </div>
         </div>
         {conv && conv.status !== "closed" && <div className="chat-actions">
@@ -292,16 +286,27 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           {chat.isPending && <p className="panel-feedback">Загружаем переписку…</p>}
           {chat.data && !messages.length && <p className="panel-feedback">В диалоге пока нет сообщений.</p>}
           {canLoadOlder && messages[0] && <button disabled={previous.isPending} onClick={() => previous.mutate(messages[0].id)} className={action}>Ранние сообщения</button>}
-          {messages.map((message) => (
-            <article key={message.id} className={`message message-${message.sender}`}>
-              {message.sender !== "system" && <p className="message-label">
-                {message.sender === "bot" && <Bot size={14} aria-hidden />}
-                {message.sender === "operator" && <Headphones size={14} aria-hidden />}
-                {senders[message.sender]} <span><time dateTime={message.created_at}>{date.format(new Date(message.created_at))}</time></span></p>}
-              <p className="message-text">{message.text}</p>
-              <Sources sources={message.sources} />
-            </article>
-          ))}
+          {messages.map((message, index) => {
+            const current = new Date(message.created_at);
+            const firstOfDay = !index || current.toDateString() !== new Date(messages[index - 1].created_at).toDateString();
+            return (
+              <Fragment key={message.id}>
+                {firstOfDay && <time className="day-marker" dateTime={message.created_at}>
+                  {current.toDateString() === new Date().toDateString() ? "Сегодня" : current.toLocaleDateString("ru", { day: "numeric", month: "long", year: "numeric" })}
+                </time>}
+                <article className={`message message-${message.sender}`}>
+                  {message.sender !== "system" && <p className="message-label">
+                    {message.sender === "bot" && <Bot size={14} aria-hidden />}
+                    {message.sender === "operator" && <Headphones size={14} aria-hidden />}
+                    {senders[message.sender]}
+                    <time dateTime={message.created_at} title={date.format(current)}>{clock.format(current)}</time>
+                  </p>}
+                  <p className="message-text">{message.text}</p>
+                  <Sources sources={message.sources} />
+                </article>
+              </Fragment>
+            );
+          })}
         </div>
         {showLatest && <button className="button button-secondary chat-latest" type="button" onClick={goToLatest}>
           К последнему <ArrowDown size={14} aria-hidden />
@@ -319,9 +324,9 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           goToLatest();
           send.mutate(value);
         }}>
-          <textarea ref={composer} aria-label="Ответ клиенту" placeholder={selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} readOnly={send.isPending} onChange={(event) => setText(event.target.value)} rows={2} maxLength={16000} className={control} />
-          <button aria-label="Отправить ответ" disabled={!text.trim() || send.isPending || update.isPending} className="button button-primary">
-            <Send size={18} aria-hidden /><span>{send.isPending ? "Отправляем…" : "Отправить"}</span>
+          <textarea ref={composer} aria-label="Ответ клиенту" placeholder={selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} readOnly={send.isPending} onChange={(event) => setText(event.target.value)} rows={1} maxLength={16000} className={control} />
+          <button aria-label="Отправить ответ" title="Отправить ответ" aria-busy={send.isPending} disabled={!text.trim() || send.isPending || update.isPending} className="button button-primary">
+            <Send size={19} aria-hidden />
           </button>
         </form>
       )}

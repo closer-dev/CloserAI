@@ -25,26 +25,26 @@ export default function AccountPage() {
   const logoutAll = useLogoutAll();
   return (
     <div className="page-wrap account-page">
-      <PageHeading artwork="account" title="Аккаунт" description="Личные данные и безопасность входа." />
-      <div className="content-grid profile-grid">
-        <div className="profile-column">
-          <section className="panel content-card identity">
-            <div className="account-avatar" aria-hidden>{me.data?.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}</div>
-            <h2>{me.data?.name}</h2>
-            <p>{me.data?.email}</p>
-            {tenant.data && <span className="profile-company">{tenant.data.name}</span>}
-            <span className="status-pill tone-violet">{me.data?.role === "owner" ? "Владелец" : "Оператор"}</span>
-          </section>
-          <section className="panel content-card sessions">
-            <h2><MonitorSmartphone size={21} aria-hidden />Сессии</h2>
-            <p className="mt-2 text-sm text-gray-500">Выйдите из аккаунта на всех устройствах, включая это.</p>
-            <button type="button" className="button button-secondary mt-4" disabled={logoutAll.isPending} onClick={() => logoutAll.mutate()}>
-              <LogOut size={16} aria-hidden />{logoutAll.isPending ? "Завершаем сессии…" : "Выйти на всех устройствах"}
-            </button>
-            {logoutAll.error && <p className="mt-3 text-sm text-red-600" role="alert">{logoutAll.error.message}</p>}
-          </section>
+      <PageHeading title="Аккаунт" description="Личные данные и безопасность входа." />
+      <section className="panel content-card identity">
+        <div className="account-avatar" aria-hidden>{me.data?.name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("").toUpperCase()}</div>
+        <div>
+          <h2>{me.data?.name}</h2>
+          <p>{me.data?.email}</p>
+          {tenant.data && <span className="profile-company">{tenant.data.name}</span>}
+          <span className="status-pill tone-blue">{me.data?.role === "owner" ? "Владелец" : "Оператор"}</span>
         </div>
+      </section>
+      <div className="content-grid profile-grid">
         <ChangePasswordForm disabled={logoutAll.isPending} />
+        <section className="panel content-card sessions">
+          <h2><MonitorSmartphone size={21} aria-hidden />Сессии</h2>
+          <p className="mt-2 text-sm text-gray-500">Выйдите из аккаунта на всех устройствах, включая это.</p>
+          <button type="button" className="button button-secondary mt-4" disabled={logoutAll.isPending} onClick={() => logoutAll.mutate()}>
+            <LogOut size={16} aria-hidden />{logoutAll.isPending ? "Завершаем сессии…" : "Выйти на всех устройствах"}
+          </button>
+          {logoutAll.error && <p className="mt-3 text-sm text-red-600" role="alert">{logoutAll.error.message}</p>}
+        </section>
       </div>
     </div>
   );

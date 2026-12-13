@@ -1,17 +1,17 @@
-import Artwork, { type ArtworkName } from "./Artwork";
+import type { ReactNode } from "react";
 
-export default function PageHeading({ title, description, artwork }: {
+export default function PageHeading({ title, description, children }: {
   title: string;
   description: string;
-  artwork: ArtworkName;
+  children?: ReactNode;
 }) {
   return (
     <header className="page-heading">
-      <Artwork name={artwork} />
       <div>
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
+      {children}
     </header>
   );
 }

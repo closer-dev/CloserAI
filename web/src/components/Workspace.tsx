@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { LogOut, Moon, Sun } from "lucide-react";
+import { LogOut, Moon, Sun, Menu, X } from "lucide-react";
 import { useLogout, useMe, useTenant } from "../api/auth";
 import RequireAuth, { SessionRedirect } from "./RequireAuth";
 import Brand from "./Brand";
@@ -27,9 +27,10 @@ function WorkspaceLayout({ children }: { children: ReactNode }) {
   const { data: user } = useMe();
   const { data: tenant } = useTenant();
   const logout = useLogout();
-  const [light, setLight] = useState(false);
+  const [light, setLight] = useState(true);
+  const drawer = useRef<HTMLDialogElement>(null);
   useEffect(() => {
-    try { setLight(localStorage.getItem("closerai.theme") === "light"); } catch { /* Storage disabled. */ }
+    try { setLight(localStorage.getItem("closerai.theme") !== "dark"); } catch { /* Storage disabled. */ }
   }, []);
 
   function switchTheme() {
@@ -43,37 +44,63 @@ function WorkspaceLayout({ children }: { children: ReactNode }) {
   if (!allowed(active)) return <SessionRedirect href="/" />;
   const themeLabel = light ? "Включить тёмную тему" : "Включить светлую тему";
 
-  return (
-    <div className="workspace" data-theme={light ? "light" : "dark"}>
-      <header className="topbar">
-        <div className="topbar-inner">
-          <Link href="/" aria-label="CloserAI — диалоги"><Brand /></Link>
-          <nav className="workspace-nav" aria-label="Разделы платформы">
-            {nav.filter(allowed).map(({ href, label, icon }) => (
-              <Link key={href} href={href} aria-current={active.href === href ? "page" : undefined}>
-                <NavIcon name={icon} />
-                <span>{label}</span>
-              </Link>
-            ))}
-          </nav>
-          <div className="account">
-            <button type="button" className="icon-button" title={themeLabel} aria-label={themeLabel} onClick={switchTheme}>
-              {light ? <Moon size={19} aria-hidden /> : <Sun size={20} aria-hidden />}
-            </button>
-            <Link className="profile-link" href="/account/" aria-label="Мой аккаунт" aria-current={active.icon === "account" ? "page" : undefined}>
-              <span className="account-avatar">{initials}</span>
-              <span className="account-text">
-                <strong>{user?.name}</strong>
-                <span>{tenant?.name ?? (user?.role === "owner" ? "Владелец" : "Оператор")}</span>
-              </span>
+  const themeButton = (
+    <button type="button" className="icon-button" title={themeLabel} aria-label={themeLabel} onClick={switchTheme}>
+      {light ? <Moon size={19} aria-hidden /> : <Sun size={20} aria-hidden />}
+    </button>
+  );
+
+  function navigation(mobile: boolean) {
+    const close = () => drawer.current?.close();
+    return (
+      <>
+        <div className="rail-head">
+          <Link href="/" onClick={close} aria-label="CloserAI — диалоги"><Brand /></Link>
+          {mobile && <button className="icon-button" aria-label="Закрыть меню" onClick={close}><X size={20} /></button>}
+        </div>
+        <nav className="workspace-nav" aria-label="Разделы платформы">
+          {nav.filter(allowed).map(({ href, label, icon }) => (
+            <Link key={href} onClick={close} title={label} href={href} aria-current={active.href === href ? "page" : undefined}>
+              <NavIcon name={icon} />
+              <span>{label}</span>
             </Link>
+          ))}
+        </nav>
+        <div className="rail-footer">
+          <Link className="profile-link" href="/account/" onClick={close} aria-label="Мой аккаунт">
+            <span className="account-avatar">{initials}</span>
+            <span className="account-text">
+              <strong>{user?.name}</strong>
+              <span>{tenant?.name ?? (user?.role === "owner" ? "Владелец" : "Оператор")}</span>
+            </span>
+          </Link>
+          <div className="rail-actions">
+            {themeButton}
             <button type="button" className="icon-button" disabled={logout.isPending} aria-label="Выйти" title="Выйти"
               onClick={() => logout.mutate(undefined, { onSuccess: () => router.replace("/login/") })}>
               <LogOut size={18} aria-hidden />
             </button>
           </div>
         </div>
+      </>
+    );
+  }
+
+  return (
+    <div className="workspace" data-theme={light ? "light" : "dark"}>
+      <aside className="sidebar">{navigation(false)}</aside>
+      <header className="mobile-bar">
+        <button className="icon-button" aria-label="Открыть меню" aria-haspopup="dialog" onClick={() => drawer.current?.showModal()}>
+          <Menu size={22} />
+        </button>
+        <Link href="/"><Brand /></Link>
+        {themeButton}
       </header>
+      <dialog ref={drawer} aria-label="Меню" className="drawer" onClick={(event) => {
+        if (event.clientX > event.currentTarget.getBoundingClientRect().right) drawer.current?.close();
+      }}>
+        {navigation(true)}
+      </dialog>
       <main className="workspace-main" id="main-content">{children}</main>
     </div>
   );

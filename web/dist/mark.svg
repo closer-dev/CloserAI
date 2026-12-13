@@ -1,14 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 46 44" fill="none">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" fill="none">
   <defs>
-    <linearGradient id="alloy" x1="0" y1="0" x2=".93" y2="1">
-      <stop stop-color="#ab88ff"/><stop offset=".22" stop-color="#fff7ff"/>
-      <stop offset=".47" stop-color="#ecb3ed"/><stop offset=".67" stop-color="#a079f1"/>
-      <stop offset=".87" stop-color="#ffedff"/><stop offset="1" stop-color="#bea1fc"/>
+    <linearGradient id="blue" x1="15" y1="1" x2="33" y2="42" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#7eb6ff"/><stop offset=".43" stop-color="#315fff"/><stop offset="1" stop-color="#233dc7"/>
     </linearGradient>
+    <path id="arc" d="M14.7 32C4.5 14 25-5.5 35 14c3.2 6.3 1 11-3.3 16.9" stroke="url(#blue)" stroke-linecap="round" stroke-width="8"/>
   </defs>
-  <g stroke="url(#alloy)" stroke-width="3.45" transform="rotate(34 23 22)">
-    <ellipse cx="14" cy="22" rx="7.9" ry="16.7"/>
-    <ellipse cx="23" cy="22" rx="7.9" ry="20"/>
-    <ellipse cx="32" cy="22" rx="7.9" ry="16.7"/>
-  </g>
+  <use href="#arc"/><use href="#arc" transform="rotate(120 24 24)"/><use href="#arc" transform="rotate(240 24 24)"/>
 </svg>

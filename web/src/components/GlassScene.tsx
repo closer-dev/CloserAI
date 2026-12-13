@@ -1,22 +1,22 @@
 import { useEffect, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
-import { createOrb } from "./orb-renderer";
+import { createGlass } from "./glass-renderer";
 
 // Match the opening pose to the static WebP used before the renderer is ready.
-const openingTime = 0.55;
+const openingTime = 12;
 
 const finishes = [
-  { name: "pearl", label: "Розовый жемчуг" },
-  { name: "ice", label: "Ледяной синий" },
-  { name: "gold", label: "Закатное золото" },
+  { name: "cobalt", label: "Кобальт" },
+  { name: "iris", label: "Ирис" },
+  { name: "gold", label: "Янтарь" },
 ];
 
-export default function LiquidOrb({ suspended }: { suspended: boolean }) {
+export default function GlassScene() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const [finish, setFinish] = useState(finishes[0].name);
   const [paused, setPaused] = useState(true);
   const [available, setAvailable] = useState(false);
-  const [renderer, setRenderer] = useState<ReturnType<typeof createOrb>>(null);
+  const [renderer, setRenderer] = useState<ReturnType<typeof createGlass>>(null);
   const motion = useRef({ time: openingTime, x: 0, y: 0 });
 
   useEffect(() => {
@@ -26,9 +26,9 @@ export default function LiquidOrb({ suspended }: { suspended: boolean }) {
     followPreference();
     preference.addEventListener("change", followPreference);
 
-    let scene: ReturnType<typeof createOrb>;
+    let scene: ReturnType<typeof createGlass>;
     function init() {
-      scene = createOrb(element);
+      scene = createGlass(element);
       setRenderer(scene);
     }
     function lost(event: Event) {
@@ -64,7 +64,7 @@ export default function LiquidOrb({ suspended }: { suspended: boolean }) {
   }, [renderer]);
 
   useEffect(() => {
-    if (!renderer || paused || suspended) return;
+    if (!renderer || paused) return;
     const state = motion.current;
     let targetX = 0, targetY = 0;
     let frame = 0, last = 0;
@@ -100,14 +100,16 @@ export default function LiquidOrb({ suspended }: { suspended: boolean }) {
       window.removeEventListener("pointermove", move);
       document.documentElement.removeEventListener("pointerleave", reset);
     };
-  }, [renderer, paused, suspended]);
+  }, [renderer, paused]);
 
   return (
     <>
-      <div className="orb" data-finish={finish} aria-hidden="true">
-        <canvas ref={canvas} style={{ visibility: available ? "visible" : "hidden" }} />
+      <div className="sculpture-frame" aria-hidden="true">
+        <div className="sculpture" data-ready={available} data-finish={finish}>
+          <canvas ref={canvas} style={{ visibility: available ? "visible" : "hidden" }} />
+        </div>
       </div>
-      <div className="orb-controls" role="group" aria-label="Настройки шара">
+      <div className="sculpture-controls" role="group" aria-label="Настройки 3D-модели">
         {finishes.map(({ name, label }) => (
           <button key={name} type="button" className="finish" aria-label={label} title={label}
             aria-pressed={finish === name} onClick={() => setFinish(name)}>
