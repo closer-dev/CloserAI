@@ -10,9 +10,13 @@ import (
 )
 
 type Config struct {
-	Env       string `env:"APP_ENV" envDefault:"dev"`
-	HTTPAddr  string `env:"HTTP_ADDR" envDefault:":8080"`
-	PublicURL string `env:"PUBLIC_URL" envDefault:"http://localhost:8080"`
+	TrustedProxies             []string `env:"TRUSTED_PROXIES" envSeparator:","`
+	GenerationDailyBudget      int64    `env:"GENERATION_DAILY_BUDGET" envDefault:"1000000"`
+	GenerationGlobalConcurrent int      `env:"GENERATION_GLOBAL_CONCURRENT" envDefault:"4"`
+	GenerationTenantConcurrent int      `env:"GENERATION_TENANT_CONCURRENT" envDefault:"2"`
+	Env                        string   `env:"APP_ENV" envDefault:"dev"`
+	HTTPAddr                   string   `env:"HTTP_ADDR" envDefault:":8080"`
+	PublicURL                  string   `env:"PUBLIC_URL" envDefault:"http://localhost:8080"`
 
 	AgentToolsFile string `env:"AGENT_TOOLS_FILE"`
 	DatabaseURL    string `env:"DATABASE_URL,required"`
@@ -56,6 +60,9 @@ func Load() (Config, error) {
 	cfg, err := env.ParseAs[Config]()
 	if err != nil {
 		return Config{}, fmt.Errorf("config: %w", err)
+	}
+	if cfg.GenerationDailyBudget < 1 || cfg.GenerationGlobalConcurrent < 1 || cfg.GenerationGlobalConcurrent > 16 || cfg.GenerationTenantConcurrent < 1 || cfg.GenerationTenantConcurrent > cfg.GenerationGlobalConcurrent {
+		return Config{}, fmt.Errorf("config: invalid generation limits")
 	}
 	if cfg.TelegramMode != "webhook" && cfg.TelegramMode != "polling" {
 		return Config{}, fmt.Errorf("config: TG_MODE must be webhook or polling, got %q", cfg.TelegramMode)

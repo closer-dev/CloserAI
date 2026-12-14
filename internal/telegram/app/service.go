@@ -37,7 +37,10 @@ type API interface {
 	SendTyping(ctx context.Context, token string, chatID int64) error
 }
 
+type Admission func(context.Context, domain.Credentials, domain.Update) (bool, error)
+
 type Deps struct {
+	Admission    Admission
 	Bots         BotDirectory
 	Inbox        Inbox
 	WebhookInbox Inbox
@@ -47,6 +50,7 @@ type Deps struct {
 }
 
 type Service struct {
+	admission    Admission
 	bots         BotDirectory
 	inbox        Inbox
 	webhookInbox Inbox
@@ -65,7 +69,7 @@ func NewService(d Deps) (*Service, error) {
 	if d.WebhookInbox == nil {
 		d.WebhookInbox = d.Inbox
 	}
-	return &Service{bots: d.Bots, inbox: d.Inbox, webhookInbox: d.WebhookInbox, inline: d.Inline, api: d.API, log: d.Log}, nil
+	return &Service{admission: d.Admission, bots: d.Bots, inbox: d.Inbox, webhookInbox: d.WebhookInbox, inline: d.Inline, api: d.API, log: d.Log}, nil
 }
 
 // ---------- приём ----------
@@ -94,6 +98,15 @@ func (s *Service) HandleUpdate(ctx context.Context, bot domain.Credentials, u do
 }
 
 func (s *Service) deliverUpdate(ctx context.Context, inbox Inbox, bot domain.Credentials, u domain.Update) error {
+	if s.admission != nil {
+		ok, err := s.admission(ctx, bot, u)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return nil
+		}
+	}
 	if u.Inline != nil {
 		s.answerQuery(ctx, bot, *u.Inline, false)
 		return nil

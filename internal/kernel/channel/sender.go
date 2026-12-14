@@ -60,3 +60,10 @@ type Presentation struct {
 type RateLimit struct{ After time.Duration }
 
 func (e *RateLimit) Error() string { return "channel rate limited for " + e.After.String() }
+
+// NotSent means the channel explicitly rejected the request. Transport errors
+// must not use this wrapper: their delivery outcome may be unknown.
+type NotSent struct{ Err error }
+
+func (e *NotSent) Error() string { return e.Err.Error() }
+func (e *NotSent) Unwrap() error { return e.Err }

@@ -190,6 +190,9 @@ func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, te
 		err := c.welcomePhoto(ctx, token, params, &msg)
 		var apiErr *APIError
 		if err == nil {
+			if msg.ID <= 0 {
+				return 0, fmt.Errorf("%w: sendPhoto: missing message id", domain.ErrTelegramUnavailable)
+			}
 			return msg.ID, nil
 		}
 		if !errors.As(err, &apiErr) || !(apiErr.Code == 400 || (apiErr.Code == 403 && strings.Contains(strings.ToLower(apiErr.Description), "media"))) {
@@ -199,6 +202,9 @@ func (c *Client) SendMessage(ctx context.Context, token string, chatID int64, te
 	err := c.call(ctx, token, "sendMessage", params, &msg, requestTimeout)
 	if err != nil {
 		return 0, classify(err)
+	}
+	if msg.ID <= 0 {
+		return 0, fmt.Errorf("%w: sendMessage: missing message id", domain.ErrTelegramUnavailable)
 	}
 	return msg.ID, nil
 }
@@ -226,7 +232,7 @@ func classify(err error) error {
 			After: time.Duration(max(ae.RetryAfter, 1)) * time.Second,
 		})
 	case ae.Code >= 500:
-		return fmt.Errorf("%w: %v", domain.ErrTelegramUnavailable, ae)
+		return &channel.NotSent{Err: fmt.Errorf("%w: %v", domain.ErrTelegramUnavailable, ae)}
 	}
 	return ae
 }

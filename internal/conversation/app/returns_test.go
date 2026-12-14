@@ -9,6 +9,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"closerai/internal/conversation/domain"
+	"closerai/internal/kernel"
+	"closerai/internal/kernel/channel"
 )
 
 func (r *memRepo) CurrentReturn(_ context.Context, c domain.Conversation) (domain.ReturnRequest, error) {
@@ -64,7 +66,7 @@ func TestReturnFormStopsObsoleteRepliesAndRetriesDelivery(t *testing.T) {
 		require.NoError(t, e.svc.Reply(ctx, task))
 	}
 	require.Empty(t, e.sender.sent)
-	e.sender.err = errors.New("timeout")
+	e.sender.err = &channel.NotSent{Err: errors.New("explicit rejection")}
 	require.Error(t, e.svc.Reply(ctx, order))
 	e.sender.err = nil
 	require.NoError(t, e.svc.Reply(ctx, order))
@@ -121,12 +123,24 @@ func TestReturnNeedsDeliveredPreviewAndIgnoresLateEdits(t *testing.T) {
 	require.Len(t, e.replies.tasks, tasks)
 	confirmed := ingest(confirmReturn, 21)
 	require.Equal(t, domain.ReturnSubmitted, e.repo.returns[confirmed.ConversationID].Step)
-	e.sender.err = errors.New("network timeout")
+	e.sender.err = &channel.NotSent{Err: errors.New("explicit rejection")}
 	require.Error(t, e.svc.Reply(ctx, confirmed))
 	e.sender.err = nil
 	require.NoError(t, e.svc.Reply(ctx, confirmed))
 	require.Contains(t, e.sender.sent[len(e.sender.sent)-1].text, "принята")
 	require.Empty(t, e.answers.asked)
+}
+
+func TestReturnUnknownDeliveryRequiresOperator(t *testing.T) {
+	e := setup(t, "")
+	ctx := context.Background()
+	task := e.handleAndTask(t, "/return")
+	e.sender.err = errors.New("network timeout after possible acceptance")
+	require.ErrorIs(t, e.svc.Reply(ctx, task), ErrPermanent)
+	require.Equal(t, kernel.StatusWaitingOperator, e.repo.convs[task.ConversationID].Status)
+	e.sender.err = nil
+	require.NoError(t, e.svc.Reply(ctx, task))
+	require.Empty(t, e.sender.sent, "an ambiguous form delivery must never be automatically repeated")
 }
 
 func TestReturnIntentAndEscape(t *testing.T) {

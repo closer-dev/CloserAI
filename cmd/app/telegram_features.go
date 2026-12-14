@@ -15,6 +15,7 @@ import (
 	"closerai/internal/kernel/channel"
 	"closerai/internal/knowledge"
 	knowledgedomain "closerai/internal/knowledge/domain"
+	"closerai/internal/platform/limits"
 	"closerai/internal/platform/llm"
 	"closerai/internal/rag"
 	ragdomain "closerai/internal/rag/domain"
@@ -73,7 +74,10 @@ func (f *telegramFeatures) group(ctx context.Context, msg tgdomain.Inbound) erro
 		answerCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
 		answer, err := f.rag.Answer(llm.WithOperation(answerCtx, msg.TenantID, msg.BotID, llm.Group, []int64{msg.Message.ChatID, msg.Message.ID}), request)
 		cancel()
+		var limited *limits.Exceeded
 		switch {
+		case errors.As(err, &limited):
+			text = "Лимит ответов исчерпан. Попробуйте позже."
 		case err == nil && !answer.Handoff:
 			text = "💬 CloserAI · Ответ\n\n" + shorten(answer.Text, 2700) + answerSources(answer.Sources)
 		case errors.Is(err, context.DeadlineExceeded) || answer.Reason == "model_unavailable":
@@ -253,7 +257,10 @@ func (f *telegramFeatures) askDocument(ctx context.Context, owner knowledge.Tele
 				TenantID: owner.TenantID, Scope: kernel.KnowledgeScope{BotID: owner.BotID, TelegramUser: owner.UserID},
 				Question: shorten(question, 1600), Threshold: 0.45,
 			})
+			var limited *limits.Exceeded
 			switch {
+			case errors.As(err, &limited):
+				return "Лимит ответов исчерпан. Попробуйте позже.", nil
 			case errors.Is(err, context.DeadlineExceeded) || answer.Reason == "model_unavailable":
 				return "⏳ Модель сейчас недоступна\n\nПопробуйте задать вопрос по файлам чуть позже.", nil
 			case errors.Is(err, ragdomain.ErrInvalidQuestion):

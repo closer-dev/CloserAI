@@ -15,10 +15,12 @@ import (
 )
 
 type Deps struct {
-	Tx      TxManager
-	Users   domain.UserRepository
-	Codes   domain.EmailCodeRepository
-	Tenants TenantCreator
+	Resets        domain.PasswordResetRepository
+	ResetNotifier ResetNotifier
+	Tx            TxManager
+	Users         domain.UserRepository
+	Codes         domain.EmailCodeRepository
+	Tenants       TenantCreator
 
 	Hasher   PasswordHasher
 	Tokens   Tokens

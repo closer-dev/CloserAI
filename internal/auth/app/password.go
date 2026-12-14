@@ -14,9 +14,13 @@ type ChangePasswordCmd struct {
 	NewPassword     string `json:"new_password"`
 }
 
+func validNewPassword(password string) bool {
+	return utf8.ValidString(password) && utf8.RuneCountInString(password) >= 8 && len(password) <= 72
+}
+
 func (s *Service) ChangePassword(ctx context.Context, actor kernel.Identity, cmd ChangePasswordCmd) error {
 	// bcrypt accepts at most 72 bytes, including for non-ASCII passwords.
-	if !utf8.ValidString(cmd.NewPassword) || utf8.RuneCountInString(cmd.NewPassword) < 8 || len(cmd.NewPassword) > 72 {
+	if !validNewPassword(cmd.NewPassword) {
 		return domain.ErrInvalidPassword
 	}
 	u, err := s.currentUser(ctx, actor)

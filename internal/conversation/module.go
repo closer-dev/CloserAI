@@ -54,6 +54,7 @@ func New(d Deps) (*Module, error) {
 		return nil, err
 	}
 	jobs.Register(d.Jobs, &convjobs.ReplyWorker{Service: svc})
+	convjobs.RegisterDeliveryRecovery(d.Jobs, svc)
 	if d.CloseAfter > 0 {
 		convjobs.RegisterAutoClose(d.Jobs, svc, d.CloseAfter)
 	}

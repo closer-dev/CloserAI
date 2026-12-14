@@ -45,7 +45,7 @@ func TestPasswordChangeHTTP(t *testing.T) {
 			require.NoError(t, err)
 			svc := &app.Service{Deps: app.Deps{Users: repo, Tokens: tokens, Hasher: hasher}}
 			router := gin.New()
-			api.NewHandler(svc, api.Config{}).Routes(router.Group("/api"))
+			api.NewHandler(svc, api.Config{ResetLimiter: &resetLimits{counts: map[string]int{}}}).Routes(router.Group("/api"))
 			request := func(body, token string) *httptest.ResponseRecorder {
 				req := httptest.NewRequest("POST", "/api/auth/password/change", strings.NewReader(body))
 				req.Header.Set("Content-Type", "application/json")
@@ -79,5 +79,30 @@ func TestPasswordChangeHTTP(t *testing.T) {
 			_, err = svc.Authenticate(context.Background(), raw)
 			require.ErrorIs(t, err, domain.ErrInvalidSession)
 		})
+	}
+}
+
+func TestPasswordChangeAccountLimit(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	u := domain.User{ID: uuid.New(), TenantID: uuid.New(), Role: kernel.RoleOwner, IsActive: true}
+	repo := &users{rows: map[uuid.UUID]domain.User{u.ID: u}}
+	tokens := security.NewJWT("password-limit-test")
+	raw, err := tokens.Issue(u.Identity())
+	require.NoError(t, err)
+	// The limiter must reject before any bcrypt work (no hasher is installed).
+	svc := &app.Service{Deps: app.Deps{Users: repo, Tokens: tokens}}
+	limiter := &resetLimits{counts: map[string]int{app.ResetTokenHash("password-change:account:" + u.ID.String()): 10}}
+	router := gin.New()
+	api.NewHandler(svc, api.Config{ResetLimiter: limiter}).Routes(router.Group("/api"))
+	for _, ip := range []string{"192.0.2.1:123", "192.0.2.2:456"} {
+		req := httptest.NewRequest("POST", "/api/auth/password/change", strings.NewReader(`{"current_password":"wrong","new_password":"new-password"}`))
+		req.RemoteAddr = ip
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+raw)
+		res := httptest.NewRecorder()
+		router.ServeHTTP(res, req)
+		require.Equal(t, 429, res.Code)
+		require.Equal(t, "2", res.Header().Get("Retry-After"))
+		require.Equal(t, u, repo.rows[u.ID])
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"closerai/internal/kernel"
+	"closerai/internal/platform/limits"
 	"closerai/internal/platform/llm"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
@@ -164,4 +165,18 @@ func TestCourierFee(t *testing.T) {
 			require.Equal(t, !free, grounded(question, "Курьерская доставка стоит 349 ₽. Самовывоз бесплатно [1]", sources), file+n)
 		}
 	}
+}
+
+func TestGenerationBudgetReachesChannel(t *testing.T) {
+	model := fixtureModel("")
+	limited := &limits.Exceeded{RetryAfter: time.Minute}
+	model.ChatFunc = func(context.Context, []llm.Message, llm.ChatOptions) (string, error) { return "", limited }
+	svc := New(searchFunc(func(context.Context, uuid.UUID, kernel.KnowledgeScope, string, []float32) ([]kernel.Source, error) {
+		return []kernel.Source{{ChunkID: 1, Content: "Курьерская доставка 349 рублей. Самовывоз бесплатный.", Similarity: .99}}, nil
+	}), model, 8192)
+	req := Request{TenantID: uuid.New(), Question: "Сколько стоит доставка?", Threshold: .5}
+	_, err := svc.Answer(context.Background(), req)
+	require.ErrorIs(t, err, limited)
+	_, err = svc.AnswerSeries(context.Background(), req, []string{req.Question, "А самовывоз?"})
+	require.ErrorIs(t, err, limited)
 }

@@ -17,6 +17,7 @@ type Purpose string
 
 const (
 	Chat        Purpose = "chat"
+	Verdict     Purpose = "verdict"
 	Series      Purpose = "series"
 	Group       Purpose = "group"
 	Personal    Purpose = "personal"

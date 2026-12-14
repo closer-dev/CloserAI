@@ -32,6 +32,7 @@ import (
 	"closerai/internal/platform/eventbus"
 	"closerai/internal/platform/httpx"
 	"closerai/internal/platform/jobs"
+	"closerai/internal/platform/limits"
 	"closerai/internal/platform/llm"
 	"closerai/internal/platform/llm/chatapi"
 	"closerai/internal/platform/llm/ollama"
@@ -43,6 +44,8 @@ import (
 	"closerai/internal/support"
 	"closerai/internal/telegram"
 	"closerai/internal/tenant"
+	"closerai/internal/verdict"
+	verdictapi "closerai/internal/verdict/api"
 	"closerai/web"
 )
 
@@ -147,6 +150,7 @@ type platform struct {
 	Jobs   *jobs.Queue   // фоновые задачи (river)
 	LLM    llm.Provider
 	Mail   mailer.Sender
+	Limits *limits.Store
 	Cipher *crypto.Cipher // шифрование секретов (токены ботов)
 }
 
@@ -180,7 +184,26 @@ func newPlatform(ctx context.Context, cfg config.Config, log *slog.Logger, pool 
 		}
 		log.Info("external chat API configured", "model", cfg.LLMChatModel)
 	}
-	return &platform{
+	limiter := &limits.Store{Pool: pool, DailyBudget: cfg.GenerationDailyBudget, GlobalConcurrent: cfg.GenerationGlobalConcurrent, TenantConcurrent: cfg.GenerationTenantConcurrent}
+	if err := limiter.Cleanup(ctx); err != nil {
+		return nil, err
+	}
+	go func() {
+		ticker := time.NewTicker(time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := limiter.Cleanup(ctx); err != nil {
+					log.Error("limits cleanup failed", "err", err)
+				}
+			}
+		}
+	}()
+	provider = limits.Provider{Provider: provider, Store: limiter}
+	return &platform{Limits: limiter,
 		Pool:   pool,
 		Tx:     db.NewTxManager(pool),
 		Events: eventbus.New(log),
@@ -193,9 +216,10 @@ func newPlatform(ctx context.Context, cfg config.Config, log *slog.Logger, pool 
 
 // modules — контексты, которым main управляет после сборки (запуск/остановка).
 type modules struct {
-	Support  *support.Service
-	Bot      *bot.Module
-	Telegram *telegram.Module
+	Support      *support.Service
+	Conversation *conversation.Module
+	Bot          *bot.Module
+	Telegram     *telegram.Module
 }
 
 func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
@@ -208,6 +232,9 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	r := gin.New()
+	if err := r.SetTrustedProxies(cfg.TrustedProxies); err != nil {
+		return nil, nil, err
+	}
 	r.Use(gin.Logger(), gin.Recovery())
 
 	r.GET("/healthz", func(c *gin.Context) {
@@ -232,6 +259,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		Mailer:       p.Mail,
 		JWTSecret:    cfg.JWTSecret,
 		SecureCookie: strings.HasPrefix(cfg.PublicURL, "https://"),
+		PublicURL:    cfg.PublicURL,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -267,14 +295,15 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	features := &telegramFeatures{journal: model, speech: support.Transcriber{Endpoint: cfg.SpeechURL, Key: cfg.SpeechKey, Model: cfg.SpeechModel}, knowledge: knowledgeMod, rag: ragService, bots: botMod.Service}
 	var convSvc *convapp.Service
 	tgMod, err := telegram.New(telegram.Deps{
-		Bots:   botDirectory{bots: botMod.Service},
-		Inbox:  inbox{conv: &convSvc, features: features},
-		Inline: features,
-		Jobs:   p.Jobs,
-		Events: p.Events,
-		Log:    slog.Default(),
-		Mode:   cfg.TelegramMode,
-		APIURL: cfg.TelegramAPIURL,
+		Admission: telegramAdmission(p.Limits),
+		Bots:      botDirectory{bots: botMod.Service},
+		Inbox:     inbox{conv: &convSvc, features: features},
+		Inline:    features,
+		Jobs:      p.Jobs,
+		Events:    p.Events,
+		Log:       slog.Default(),
+		Mode:      cfg.TelegramMode,
+		APIURL:    cfg.TelegramAPIURL,
 	})
 	if err != nil {
 		return nil, nil, err
@@ -332,6 +361,8 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		return nil, nil, err
 	}
 	convSvc = convMod.Service
+	verdictSvc := &verdict.Service{Pool: pool, History: convSvc, Model: model}
+	verdict.Register(verdictSvc, p.Jobs, p.Events)
 	supportMod.Note = convSvc.InternalNote
 
 	tgMod.Routes(r) // /tg/webhook/:botID — публичный, проверка по секрету
@@ -345,6 +376,27 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	botMod.Routes(private)
 	knowledgeMod.Routes(private)
 	convMod.Routes(private)
+	verdictapi.Routes(private, verdictSvc)
+	private.Use(func(c *gin.Context) {
+		if c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/rag/test" {
+			id := authapi.FromContext(c)
+			for _, rule := range []struct {
+				key string
+				n   int
+			}{{"rag:tenant:" + id.TenantID.String(), 60}, {"rag:user:" + id.UserID.String(), 10}} {
+				wait, err := p.Limits.Allow(c.Request.Context(), rule.key, rule.n, time.Minute)
+				if err != nil {
+					c.AbortWithStatus(503)
+					return
+				}
+				if wait > 0 {
+					httpx.Fail(c, &limits.Exceeded{RetryAfter: wait})
+					return
+				}
+			}
+		}
+		c.Next()
+	})
 	supportMod.Routes(private, authapi.FromContext, authapi.RequireRole(kernel.RoleOwner))
 	ragapi.Routes(private, ragService, func(c *gin.Context, id uuid.UUID) (string, float64, error) {
 		if id == uuid.Nil {
@@ -358,7 +410,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	})
 
 	r.NoRoute(httpx.Frontend(web.Dist()))
-	return r, &modules{Telegram: tgMod, Bot: botMod, Support: supportMod}, nil
+	return r, &modules{Telegram: tgMod, Bot: botMod, Support: supportMod, Conversation: convMod}, nil
 }
 
 func newMailer(cfg config.Config) (mailer.Sender, error) {

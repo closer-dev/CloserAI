@@ -22,12 +22,13 @@ import (
 )
 
 type Deps struct {
-	Bots   app.BotDirectory
-	Inbox  app.Inbox
-	Inline app.InlineSearch
-	Events *eventbus.Bus
-	Jobs   *jobs.Queue
-	Log    *slog.Logger
+	Admission app.Admission
+	Bots      app.BotDirectory
+	Inbox     app.Inbox
+	Inline    app.InlineSearch
+	Events    *eventbus.Bus
+	Jobs      *jobs.Queue
+	Log       *slog.Logger
 
 	Mode string // TG_MODE: webhook | polling
 	// APIURL — адрес Bot API; пусто — https://api.telegram.org.
@@ -52,7 +53,7 @@ func New(d Deps) (*Module, error) {
 	if d.Jobs != nil {
 		webhookInbox = incoming.Register(d.Jobs, d.Inbox)
 	}
-	svc, err := app.NewService(app.Deps{Bots: d.Bots, Inbox: d.Inbox, WebhookInbox: webhookInbox, Inline: d.Inline, API: client, Log: d.Log})
+	svc, err := app.NewService(app.Deps{Admission: d.Admission, Bots: d.Bots, Inbox: d.Inbox, WebhookInbox: webhookInbox, Inline: d.Inline, API: client, Log: d.Log})
 	if err != nil {
 		return nil, err
 	}

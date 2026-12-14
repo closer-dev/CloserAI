@@ -1,8 +1,11 @@
 package httpx
 
 import (
+	"closerai/internal/platform/limits"
 	"errors"
+	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -27,6 +30,12 @@ var (
 // Fail отвечает JSON-ошибкой {"error": "..."}. Неизвестные ошибки логируются,
 // а клиенту уходит общий текст, чтобы не раскрывать детали.
 func Fail(c *gin.Context, err error) {
+	var limited *limits.Exceeded
+	if errors.As(err, &limited) {
+		c.Header("Retry-After", fmt.Sprint(max(1, int(math.Ceil(limited.RetryAfter.Seconds())))))
+		c.AbortWithStatusJSON(429, gin.H{"error": limited.Error()})
+		return
+	}
 	var he *Error
 	if errors.As(err, &he) {
 		c.AbortWithStatusJSON(he.Status, gin.H{"error": he.Message})

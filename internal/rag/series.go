@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"closerai/internal/kernel"
+	"closerai/internal/platform/limits"
 	"closerai/internal/platform/llm"
 	"closerai/internal/rag/domain"
 )
@@ -32,6 +33,7 @@ type seriesInput struct {
 }
 
 func (s *service) AnswerSeries(ctx context.Context, req Request, texts []string) ([]kernel.ReplyPart, error) {
+	ctx = limits.WithTenant(ctx, req.TenantID)
 	if req.TenantID == uuid.Nil || len(texts) < 2 || len(texts) > 4 {
 		return nil, domain.ErrInvalidQuestion
 	}
@@ -139,6 +141,10 @@ func (s *service) AnswerSeries(ctx context.Context, req Request, texts []string)
 	raw, err := s.model.Chat(ctx, messages, llm.ChatOptions{Temperature: 0.1, MaxTokens: 1000, ContextTokens: s.contextTokens, JSONSchema: seriesSchema})
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
+	}
+	var limited *limits.Exceeded
+	if errors.As(err, &limited) {
+		return nil, err
 	}
 	if err != nil {
 		fallback[0].Reason = "model_unavailable"

@@ -95,6 +95,12 @@ type EmailCode struct {
 	CreatedAt time.Time
 }
 
+type GenerationBudget struct {
+	TenantID uuid.UUID
+	Day      pgtype.Date
+	Spent    int64
+}
+
 type Message struct {
 	ID             int64
 	ConversationID uuid.UUID
@@ -140,6 +146,21 @@ type ModelRate struct {
 	MarkupBps     int32
 }
 
+type PasswordReset struct {
+	UserID      uuid.UUID
+	TokenHash   string
+	AuthVersion int64
+	IssuedAt    time.Time
+	ExpiresAt   time.Time
+	UsedAt      *time.Time
+}
+
+type PasswordResetLimit struct {
+	Key       string
+	Attempts  int32
+	ExpiresAt time.Time
+}
+
 type PendingReply struct {
 	QuotedAnswer   string
 	MessageID      int64
@@ -150,6 +171,19 @@ type ReceivedTelegramMessage struct {
 	BotID     uuid.UUID
 	ChatID    int64
 	MessageID int64
+}
+
+type ReplyDeliveryAttempt struct {
+	MessageID  int64
+	Completed  bool
+	Reconciled bool
+	StartedAt  time.Time
+}
+
+type ResourceLimit struct {
+	Key       string
+	Attempts  int32
+	ExpiresAt time.Time
 }
 
 type ReturnPrompt struct {
@@ -206,6 +240,15 @@ type SupportControl struct {
 	MessageID pgtype.Int8
 	Question  string
 	Expected  string
+}
+
+type SupportDataTool struct {
+	TenantID    uuid.UUID
+	BotID       uuid.UUID
+	Code        string
+	Fingerprint string
+	ApprovedBy  uuid.UUID
+	ApprovedAt  time.Time
 }
 
 type SupportDeskSetting struct {
@@ -446,4 +489,14 @@ type Verdict struct {
 	NeedsFollowup  bool
 	Raw            []byte
 	CreatedAt      time.Time
+}
+
+type VerdictProcessing struct {
+	ConversationID uuid.UUID
+	TenantID       uuid.UUID
+	Status         string
+	Attempts       int32
+	ErrorCode      string
+	NextAttemptAt  time.Time
+	UpdatedAt      time.Time
 }

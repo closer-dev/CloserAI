@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"closerai/internal/kernel"
 	"closerai/internal/platform/llm"
 )
 
@@ -137,4 +138,12 @@ func TestLiveOllama(t *testing.T) {
 		llm.ChatOptions{MaxTokens: 20})
 	require.NoError(t, err)
 	require.NotEmpty(t, answer)
+}
+
+func TestChatReportsAvailableUsage(t *testing.T) {
+	p, _ := fakeOllama(t, 200, map[string]any{"done": true, "message": map[string]any{"content": "ok"}, "prompt_eval_count": 100, "eval_count": 20})
+	var usage kernel.TokenUsage
+	_, err := p.Chat(context.Background(), nil, llm.ChatOptions{OnUsage: func(u kernel.TokenUsage) { usage = u }})
+	require.NoError(t, err)
+	require.Equal(t, kernel.TokenUsage{Prompt: 100, Completion: 20, Total: 120}, usage)
 }

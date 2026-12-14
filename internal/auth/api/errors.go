@@ -13,6 +13,7 @@ import (
 
 // Перевод доменных ошибок в HTTP. Домен ничего не знает о статусах и текстах для UI.
 var errMap = map[error]*httpx.Error{
+	domain.ErrInvalidResetToken:  httpx.NewError(http.StatusBadRequest, "токен восстановления недействителен или просрочен"),
 	domain.ErrCurrentPassword:    httpx.NewError(http.StatusBadRequest, "неверный текущий пароль"),
 	domain.ErrInvalidPassword:    httpx.NewError(http.StatusBadRequest, "новый пароль должен содержать не менее 8 символов и не более 72 байт"),
 	domain.ErrInvalidSession:     httpx.ErrUnauthorized,

@@ -5,6 +5,7 @@ package jobs
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -57,7 +58,29 @@ func (w *ReplyWorker) Work(ctx context.Context, job *river.Job[ReplyArgs]) error
 	}
 	var rate *channel.RateLimit
 	if errors.As(err, &rate) {
+		var metadata struct {
+			Retries int `json:"telegram_retries"`
+		}
+		if len(job.Metadata) > 0 {
+			if decodeErr := json.Unmarshal(job.Metadata, &metadata); decodeErr != nil {
+				return decodeErr
+			}
+		}
+		if metadata.Retries >= 3 {
+			if failErr := w.Service.FailReply(ctx, app.ReplyTask{TenantID: job.Args.TenantID, ConversationID: job.Args.ConversationID, MessageID: job.Args.MessageID}); failErr != nil {
+				return failErr
+			}
+			return river.JobCancel(err)
+		}
+		if metadataErr := river.MetadataSet(ctx, "telegram_retries", metadata.Retries+1); metadataErr != nil {
+			return metadataErr
+		}
 		return river.JobSnooze(rate.After)
+	}
+	if err != nil && job.Attempt >= job.MaxAttempts {
+		if failErr := w.Service.FailReply(ctx, app.ReplyTask{TenantID: job.Args.TenantID, ConversationID: job.Args.ConversationID, MessageID: job.Args.MessageID}); failErr != nil {
+			return failErr
+		}
 	}
 	return err
 }

@@ -15,6 +15,8 @@ import (
 )
 
 type Config struct {
+	ResetLimiter ResetLimiter
+	ClientIP     func(*gin.Context) string
 	// SecureCookie=true, если панель открывается по HTTPS.
 	SecureCookie bool
 	SessionTTL   time.Duration
@@ -29,17 +31,19 @@ func NewHandler(svc *app.Service, cfg Config) *Handler { return &Handler{svc: sv
 
 func (h *Handler) Routes(r *gin.RouterGroup) {
 	a := r.Group("/auth")
-	a.POST("/register", h.register)
-	a.POST("/login", h.login)
+	a.POST("/register", h.resetIPLimit("register", 10), h.register)
+	a.POST("/login", h.resetIPLimit("login", 30), h.login)
 	a.POST("/logout", h.logout)
+	a.POST("/password/forgot", h.resetIPLimit("forgot", 10), h.forgotPassword)
+	a.POST("/password/reset", h.resetIPLimit("reset", 30), h.resetPassword)
 
 	// доступно и до подтверждения email
 	s := r.Group("", h.sessionMiddleware())
 	s.GET("/me", h.me)
-	s.POST("/auth/verify", h.verify)
-	s.POST("/auth/resend", h.resend)
+	s.POST("/auth/verify", h.resetIPLimit("verify", 30), h.accountLimit("verify", 10), h.verify)
+	s.POST("/auth/resend", h.resetIPLimit("resend", 10), h.accountLimit("resend", 3), h.resend)
 	s.POST("/auth/logout-all", h.logoutAll)
-	s.POST("/auth/password/change", h.changePassword)
+	s.POST("/auth/password/change", h.resetIPLimit("password-change", 30), h.accountLimit("password-change", 10), h.changePassword)
 
 	p := r.Group("", h.Middleware())
 	p.GET("/users", h.listUsers)
@@ -99,6 +103,9 @@ func (h *Handler) register(c *gin.Context) {
 		httpx.BadRequest(c, err)
 		return
 	}
+	if !h.allowReset(c, "register:email:"+domain.NormalizeEmail(in.Email), 3) {
+		return
+	}
 	u, tok, err := h.svc.Register(c.Request.Context(), app.RegisterCmd(in))
 	if err != nil {
 		fail(c, err)
@@ -112,6 +119,9 @@ func (h *Handler) login(c *gin.Context) {
 	var in loginRequest
 	if err := c.ShouldBindJSON(&in); err != nil {
 		httpx.BadRequest(c, err)
+		return
+	}
+	if !h.allowReset(c, "login:email:"+domain.NormalizeEmail(in.Email), 10) {
 		return
 	}
 	u, tok, err := h.svc.Login(c.Request.Context(), app.LoginCmd(in))

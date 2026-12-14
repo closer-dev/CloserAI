@@ -17,6 +17,7 @@ import (
 	convdomain "closerai/internal/conversation/domain"
 	"closerai/internal/kernel"
 	"closerai/internal/kernel/channel"
+	"closerai/internal/platform/limits"
 	"closerai/internal/platform/llm"
 	"closerai/internal/rag"
 	"closerai/internal/support"
@@ -171,6 +172,10 @@ func (a ragAnswers) Answer(ctx context.Context, req convapp.AnswerRequest) (conv
 		return convapp.Answer{}, err
 	}
 	result, err := a.service.Answer(llm.WithOperation(ctx, req.TenantID, req.BotID, llm.Chat, req.MessageIDs), request)
+	var limited *limits.Exceeded
+	if errors.As(err, &limited) {
+		return convapp.Answer{Text: rag.HandoffText, Handoff: true, Reason: "resource_limited"}, nil
+	}
 	return convapp.Answer{Text: result.Text, Sources: result.Sources, Handoff: result.Handoff, Reason: result.Reason, Detail: result.Detail}, err
 }
 func (a ragAnswers) AnswerSeries(ctx context.Context, req convapp.AnswerRequest, texts []string) ([]kernel.ReplyPart, error) {
@@ -178,7 +183,16 @@ func (a ragAnswers) AnswerSeries(ctx context.Context, req convapp.AnswerRequest,
 	if err != nil {
 		return nil, err
 	}
-	return a.service.AnswerSeries(llm.WithOperation(ctx, req.TenantID, req.BotID, llm.Series, req.MessageIDs), request, texts)
+	parts, err := a.service.AnswerSeries(llm.WithOperation(ctx, req.TenantID, req.BotID, llm.Series, req.MessageIDs), request, texts)
+	var limited *limits.Exceeded
+	if errors.As(err, &limited) {
+		numbers := make([]int, len(texts))
+		for i := range numbers {
+			numbers[i] = i + 1
+		}
+		return []kernel.ReplyPart{{Messages: numbers, Text: rag.HandoffText, Handoff: true}}, nil
+	}
+	return parts, err
 }
 func (a ragAnswers) request(ctx context.Context, req convapp.AnswerRequest) (rag.Request, error) {
 	b, err := a.bots.Get(ctx, req.TenantID, req.BotID)

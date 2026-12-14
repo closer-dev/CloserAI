@@ -341,6 +341,9 @@ func (s *Service) reply(ctx context.Context, t ReplyTask, grouped bool) error {
 	if grouped && !formReply && isQuestion(question) {
 		return s.replyTurn(ctx, conv)
 	}
+	if recovered, err := s.recoverDelivery(ctx, conv, question.ID); recovered || err != nil {
+		return err
+	}
 	command := question.Command()
 	if command == "" {
 		command = courtesy(question.Text)
@@ -365,6 +368,7 @@ func (s *Service) reply(ctx context.Context, t ReplyTask, grouped bool) error {
 
 	var deliveryErr error
 	sentCount := 0
+	armed := false
 	err = s.tx.Do(ctx, func(ctx context.Context) error {
 		current, err := s.repo.LockConversation(ctx, t.TenantID, t.ConversationID)
 		if errors.Is(err, domain.ErrNotFound) {
@@ -439,23 +443,50 @@ func (s *Service) reply(ctx context.Context, t ReplyTask, grouped bool) error {
 		if strings.TrimSpace(response.text) == "" {
 			return nil
 		}
-		messages, sendErr := s.deliver(ctx, current, kernel.SenderBot, uuid.NullUUID{}, response.text, answer.Sources, presentation, &sentCount)
-		if sendErr != nil && len(messages) == 0 && !errors.Is(sendErr, domain.ErrChatUnavailable) {
-			return sendErr
+		if err := ctx.Err(); err != nil {
+			return err
 		}
+		state, err := s.repo.BeginDelivery(ctx, conv.TenantID, conv.ID, question.ID)
+		if err != nil {
+			return err
+		}
+		if state == domain.DeliveryCompleted {
+			return nil
+		}
+		if state == domain.DeliveryUncertain {
+			deliveryErr = ErrPermanent
+			return s.resolveDelivery(ctx, current, question.ID)
+		}
+		armed = true
+		messages, sendErr := s.deliver(ctx, current, kernel.SenderBot, uuid.NullUUID{}, response.text, answer.Sources, presentation, &sentCount)
 		deliveryErr = sendErr
+		if sendErr != nil {
+			if sentCount == 0 && len(messages) == 0 && confirmedNotSent(sendErr) && !errors.Is(sendErr, domain.ErrChatUnavailable) {
+				return s.repo.FinishDelivery(ctx, conv.TenantID, conv.ID, question.ID, false)
+			}
+			if !errors.Is(sendErr, domain.ErrChatUnavailable) {
+				return s.resolveDelivery(ctx, current, question.ID)
+			}
+		}
 		if formReply && sendErr == nil {
-			return s.repo.MarkReturnPromptDelivered(ctx, current, question.ID)
+			if err := s.repo.MarkReturnPromptDelivered(ctx, current, question.ID); err != nil {
+				return err
+			}
 		}
 		if response.nextStatus != "" {
-			return s.changeStatus(ctx, current, response.nextStatus, uuid.NullUUID{}, response.statusNote)
+			if err := s.changeStatus(ctx, current, response.nextStatus, uuid.NullUUID{}, response.statusNote); err != nil {
+				return err
+			}
 		}
-		return nil
+		return s.repo.FinishDelivery(ctx, conv.TenantID, conv.ID, question.ID, true)
 	})
-	if sentCount > 0 && err != nil {
-		return fmt.Errorf("%w: ответ отправлен, но транзакция не сохранена: %w", ErrPermanent, err)
+	if armed && err != nil {
+		return fmt.Errorf("Telegram delivery requires reconciliation: %v", err)
 	}
 	if deliveryErr != nil {
+		if sentCount == 0 && confirmedNotSent(deliveryErr) && !errors.Is(deliveryErr, domain.ErrChatUnavailable) {
+			return deliveryErr
+		}
 		return fmt.Errorf("%w: %w", ErrPermanent, deliveryErr)
 	}
 	return err

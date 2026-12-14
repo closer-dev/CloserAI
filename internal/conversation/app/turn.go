@@ -92,6 +92,9 @@ func (s *Service) replyTurn(ctx context.Context, conv domain.Conversation) error
 		if err != nil || len(batch) == 0 {
 			return err
 		}
+		if recovered, err := s.recoverDelivery(ctx, conv, batch[0].ID); recovered || err != nil {
+			return err
+		}
 		generation, cancel := s.turns.watch(ctx, conv.ID, batch)
 		ordered := slices.Clone(batch)
 		// Webhook workers can persist adjacent Telegram updates in reverse order.
@@ -143,6 +146,7 @@ func (s *Service) generateTurn(ctx context.Context, conv domain.Conversation, me
 func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapshot, ordered []domain.Message, parts []kernel.ReplyPart) error {
 	var sendErr error
 	sent := 0
+	armed := false
 	err := s.tx.Do(ctx, func(ctx context.Context) error {
 		current, err := s.repo.LockConversation(ctx, conv.TenantID, conv.ID)
 		if errors.Is(err, domain.ErrNotFound) {
@@ -161,6 +165,21 @@ func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapsh
 		if !sameTurn(snapshot, pending[:min(len(pending), turnLimit)]) {
 			return nil
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		state, err := s.repo.BeginDelivery(ctx, conv.TenantID, conv.ID, snapshot[0].ID)
+		if err != nil {
+			return err
+		}
+		switch state {
+		case domain.DeliveryCompleted:
+			return nil
+		case domain.DeliveryUncertain:
+			sendErr = fmt.Errorf("%w: previous Telegram delivery has an unknown outcome", ErrPermanent)
+			return s.resolveDelivery(ctx, current, snapshot[0].ID)
+		}
+		armed = true
 		for _, part := range parts {
 			ids := make([]int64, 0, len(part.Messages))
 			for _, number := range part.Messages {
@@ -188,19 +207,20 @@ func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapsh
 			delivered, err := s.deliver(ctx, current, kernel.SenderBot, uuid.NullUUID{}, text, part.Sources, style, &sent)
 			if err != nil {
 				sendErr = err
-				if len(delivered) == 0 && !errors.Is(err, domain.ErrChatUnavailable) && !errors.Is(err, ErrPermanent) {
-					return nil
+				if sent == 0 && len(delivered) == 0 && confirmedNotSent(err) && !errors.Is(err, domain.ErrChatUnavailable) {
+					return s.repo.FinishDelivery(ctx, conv.TenantID, conv.ID, snapshot[0].ID, false)
 				}
 				sendErr = fmt.Errorf("%w: %w", ErrPermanent, err)
+				if errors.Is(err, domain.ErrChatUnavailable) {
+					if err := s.repo.FinishQuestions(ctx, conv.TenantID, conv.ID, nil); err != nil {
+						return err
+					}
+					return s.repo.FinishDelivery(ctx, conv.TenantID, conv.ID, snapshot[0].ID, true)
+				}
+				return s.resolveDelivery(ctx, current, snapshot[0].ID)
 			}
 			if err := s.repo.FinishQuestions(ctx, conv.TenantID, conv.ID, ids); err != nil {
 				return err
-			}
-			if errors.Is(sendErr, domain.ErrChatUnavailable) {
-				return s.repo.FinishQuestions(ctx, conv.TenantID, conv.ID, nil)
-			}
-			if sendErr != nil {
-				return nil
 			}
 			if s.support != nil && !current.Demo && len(delivered) > 0 {
 				reason := part.Detail
@@ -223,13 +243,16 @@ func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapsh
 				if !handoff {
 					continue
 				}
-				return s.changeEpisodeStatus(ctx, current, kernel.StatusWaitingOperator, uuid.NullUUID{}, "Диалог передан специалисту.", episode)
+				if err := s.changeEpisodeStatus(ctx, current, kernel.StatusWaitingOperator, uuid.NullUUID{}, "Диалог передан специалисту.", episode); err != nil {
+					return err
+				}
 			}
 		}
-		return nil
+		return s.repo.FinishDelivery(ctx, conv.TenantID, conv.ID, snapshot[0].ID, true)
 	})
-	if err != nil && sent > 0 {
-		return fmt.Errorf("%w: reply sent before persistence failure: %w", ErrPermanent, err)
+	if err != nil && armed {
+		// Retry only to reconcile the durable fence, never to repeat the send.
+		return fmt.Errorf("Telegram delivery requires reconciliation: %v", err)
 	}
 	if err != nil {
 		return err

@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"closerai/internal/kernel"
+	"closerai/internal/platform/limits"
 	"closerai/internal/platform/llm"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -93,7 +94,7 @@ func (s *Service) Outgoing(ctx context.Context, c kernel.SupportChat, original s
 	if err != nil {
 		return "", err
 	}
-	return s.translate(llm.WithOperation(ctx, c.TenantID, c.BotID, llm.Translation, uuid.New()), original, lang)
+	return s.translate(llm.WithOperation(limits.WithTenant(ctx, c.TenantID), c.TenantID, c.BotID, llm.Translation, uuid.New()), original, lang)
 }
 
 type translationJob struct {
@@ -137,7 +138,7 @@ func (w *translationWorker) Work(ctx context.Context, job *river.Job[translation
 	if err != nil {
 		return err
 	}
-	out, err := s.translate(llm.WithOperation(ctx, tenant, bot, llm.Translation, job.Args.ID), text, "ru")
+	out, err := s.translate(llm.WithOperation(limits.WithTenant(ctx, tenant), tenant, bot, llm.Translation, job.Args.ID), text, "ru")
 	if err != nil {
 		return err
 	}

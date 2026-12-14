@@ -25,6 +25,19 @@ var (
 	ErrChatUnavailable = errors.New("conversation: chat unavailable")
 )
 
+type DeliveryState string
+
+type DeliveryAttempt struct {
+	TenantID, ConversationID uuid.UUID
+	MessageID                int64
+}
+
+const (
+	DeliveryNew       DeliveryState = "new"
+	DeliveryCompleted DeliveryState = "completed"
+	DeliveryUncertain DeliveryState = "uncertain"
+)
+
 // MaxTextLen — предел длины сообщения в Telegram (символов).
 const MaxTextLen = 4096
 
@@ -135,6 +148,12 @@ func Truncate(text string) string {
 // Repository — порт хранения. Методы с tenantID видят только данные этой
 // компании. Работают в транзакции из ctx, если она открыта.
 type Repository interface {
+	UncertainDeliveries(context.Context) ([]DeliveryAttempt, error)
+	OrphanQuestions(context.Context) ([]DeliveryAttempt, error)
+	ResolveDelivery(context.Context, uuid.UUID, uuid.UUID, int64) error
+	Delivery(context.Context, uuid.UUID, uuid.UUID, int64) (DeliveryState, error)
+	BeginDelivery(context.Context, uuid.UUID, uuid.UUID, int64) (DeliveryState, error)
+	FinishDelivery(context.Context, uuid.UUID, uuid.UUID, int64, bool) error
 	CurrentReturn(context.Context, Conversation) (ReturnRequest, error)
 	LastSubmittedReturn(context.Context, Conversation) (ReturnRequest, error)
 	SaveReturn(context.Context, Conversation, ReturnRequest) error

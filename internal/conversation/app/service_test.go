@@ -18,17 +18,48 @@ import (
 
 type memRepo struct {
 	domain.Repository
-	customers map[int64]domain.Customer
-	convs     map[uuid.UUID]domain.Conversation
-	messages  []domain.Message
-	pending   map[int64]bool
-	failAdd   error
-	returns   map[uuid.UUID]domain.ReturnRequest
-	prompts   map[uuid.UUID]domain.ReturnPrompt
+	customers  map[int64]domain.Customer
+	convs      map[uuid.UUID]domain.Conversation
+	messages   []domain.Message
+	pending    map[int64]bool
+	failAdd    error
+	deliveries map[int64]domain.DeliveryState
+	returns    map[uuid.UUID]domain.ReturnRequest
+	prompts    map[uuid.UUID]domain.ReturnPrompt
 }
 
 func newRepo() *memRepo {
-	return &memRepo{pending: map[int64]bool{}, returns: map[uuid.UUID]domain.ReturnRequest{}, prompts: map[uuid.UUID]domain.ReturnPrompt{}, customers: map[int64]domain.Customer{}, convs: map[uuid.UUID]domain.Conversation{}}
+	return &memRepo{returns: map[uuid.UUID]domain.ReturnRequest{}, prompts: map[uuid.UUID]domain.ReturnPrompt{}, deliveries: map[int64]domain.DeliveryState{}, pending: map[int64]bool{}, customers: map[int64]domain.Customer{}, convs: map[uuid.UUID]domain.Conversation{}}
+}
+
+func (r *memRepo) BeginDelivery(_ context.Context, _, _ uuid.UUID, id int64) (domain.DeliveryState, error) {
+	if state, ok := r.deliveries[id]; ok {
+		return state, nil
+	}
+	r.deliveries[id] = domain.DeliveryUncertain
+	return domain.DeliveryNew, nil
+}
+
+func (r *memRepo) Delivery(_ context.Context, _, _ uuid.UUID, id int64) (domain.DeliveryState, error) {
+	return r.deliveries[id], nil
+}
+
+func (r *memRepo) ResolveDelivery(_ context.Context, _, _ uuid.UUID, id int64) error {
+	r.deliveries[id] = domain.DeliveryCompleted
+	return nil
+}
+func (r *memRepo) UncertainDeliveries(context.Context) ([]domain.DeliveryAttempt, error) {
+	return nil, nil
+}
+func (r *memRepo) OrphanQuestions(context.Context) ([]domain.DeliveryAttempt, error) { return nil, nil }
+
+func (r *memRepo) FinishDelivery(_ context.Context, _, _ uuid.UUID, id int64, completed bool) error {
+	if completed {
+		r.deliveries[id] = domain.DeliveryCompleted
+	} else {
+		delete(r.deliveries, id)
+	}
+	return nil
 }
 
 func (r *memRepo) UpsertCustomer(_ context.Context, c domain.Customer) (domain.Customer, error) {
@@ -338,12 +369,13 @@ func TestReplyErrors(t *testing.T) {
 		require.ErrorIs(t, err, ErrPermanent)
 	})
 
-	t.Run("сеть — повторить", func(t *testing.T) {
+	t.Run("сеть — проверить доставку у оператора", func(t *testing.T) {
 		e := setup(t, "")
 		e.sender.err = errors.New("timeout")
 		err := e.svc.Reply(ctx, e.handleAndTask(t, "вопрос"))
 		require.Error(t, err)
-		require.NotErrorIs(t, err, ErrPermanent)
+		require.ErrorIs(t, err, ErrPermanent)
+		require.Equal(t, kernel.StatusWaitingOperator, e.repo.convs[e.replies.tasks[0].ConversationID].Status)
 	})
 
 	t.Run("отправлено, но не сохранено — не повторять", func(t *testing.T) {
@@ -351,7 +383,8 @@ func TestReplyErrors(t *testing.T) {
 		task := e.handleAndTask(t, "вопрос")
 		e.repo.failAdd = errors.New("db down")
 		err := e.svc.Reply(ctx, task)
-		require.ErrorIs(t, err, ErrPermanent)
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrPermanent, "retry reconciles the durable fence")
 		require.Len(t, e.sender.sent, 1)
 	})
 }

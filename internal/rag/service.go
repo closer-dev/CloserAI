@@ -3,6 +3,7 @@ package rag
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strconv"
 	"strings"
@@ -12,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"closerai/internal/kernel"
+	"closerai/internal/platform/limits"
 	"closerai/internal/platform/llm"
 	"closerai/internal/rag/domain"
 )
@@ -44,6 +46,7 @@ func New(searcher Searcher, model llm.Provider, contextTokens int) Service {
 }
 
 func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
+	ctx = limits.WithTenant(ctx, req.TenantID)
 	req.Question = strings.TrimSpace(req.Question)
 	if req.TenantID == uuid.Nil || req.Question == "" || !utf8.ValidString(req.Question) ||
 		strings.ContainsRune(req.Question, 0) || utf8.RuneCountInString(req.Question) > 4096 {
@@ -100,6 +103,10 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 	})
 	if ctx.Err() != nil {
 		return Result{}, ctx.Err()
+	}
+	var limited *limits.Exceeded
+	if errors.As(err, &limited) {
+		return Result{}, err
 	}
 	if err != nil {
 		result := handoff("model_unavailable", used)

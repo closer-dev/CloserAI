@@ -145,3 +145,12 @@ func TestSend(t *testing.T) {
 	svc.Typing(ctx, inactive.BotID, 7) // ошибка только в лог
 	require.Equal(t, 1, api.typing)
 }
+
+func TestAdmissionDropsBeforeInbox(t *testing.T) {
+	svc, inbox, _ := setup(t)
+	svc.admission = func(context.Context, domain.Credentials, domain.Update) (bool, error) { return false, nil }
+	for i := 0; i < 30; i++ {
+		require.NoError(t, svc.HandleUpdate(context.Background(), domain.Credentials{IsActive: true}, textUpdate("question")))
+	}
+	require.Empty(t, inbox.got)
+}
