@@ -1,0 +1,901 @@
+{
+  "mode": "offline",
+  "date": "2026-12-14T16:40:23.756209+00:00",
+  "report_sha": "87bcef12309d6fb175732ce74388bfd599c917cd",
+  "p95": "nearest rank, ceil(0.95*n)",
+  "note": "usage_rows не доказывают число вызовов. Handoff в песочнице не подтверждает очередь.",
+  "runs": [
+    {
+      "pass": 39,
+      "partial": 2,
+      "fail": 9,
+      "ungraded": 0,
+      "total": 50,
+      "full_answers": 26,
+      "correct_handoffs": 13,
+      "extra_handoffs": 1,
+      "unsupported_answers": 5,
+      "citations_covered": 30,
+      "citations_graded": 31,
+      "usage_rows": 0,
+      "provider_calls": null,
+      "prompt_tokens": null,
+      "completion_tokens": null,
+      "median_s": 3.94,
+      "p95_s": 8.09,
+      "ungraded_ids": [],
+      "input_sha256": "91f848fc270621c821c3ddcf58d07c12aeed58486d02837105b1bbfc9556ac1c",
+      "settings": {
+        "model": "qwen3:4b-instruct-2507-q4_K_M",
+        "search": "bge-m3",
+        "threshold": 0.5,
+        "temperature": 0.2,
+        "max_tokens": 450,
+        "prompt": "2026-12-05",
+        "index_sha": null,
+        "build_sha": "8a3221a"
+      }
+    },
+    {
+      "pass": 48,
+      "partial": 1,
+      "fail": 1,
+      "ungraded": 0,
+      "total": 50,
+      "full_answers": 30,
+      "correct_handoffs": 18,
+      "extra_handoffs": 1,
+      "unsupported_answers": 0,
+      "citations_covered": 31,
+      "citations_graded": 31,
+      "usage_rows": 37,
+      "provider_calls": null,
+      "prompt_tokens": 12483,
+      "completion_tokens": 4968,
+      "median_s": 3.669,
+      "p95_s": 5.022,
+      "ungraded_ids": [],
+      "input_sha256": "eeb22b2b73d951d63ef2409aedf07fcfa07a6cd7c53dfcdb8620ac84d5c84b10",
+      "settings": {
+        "model": "qwen3.8-flash",
+        "search": "bge-m3",
+        "threshold": 0.5,
+        "temperature": 0.2,
+        "max_tokens": 450,
+        "prompt": "2026-12-05",
+        "index_sha": null,
+        "build_sha": null
+      }
+    }
+  ],
+  "transitions": {
+    "Q01": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q02": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q03": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q04": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q05": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q06": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      }
+    ],
+    "Q07": [
+      {
+        "grade": "fail",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "fail",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q08": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q09": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q10": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q11": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      }
+    ],
+    "Q12": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q13": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q14": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q15": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q16": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q17": [
+      {
+        "grade": "fail",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q18": [
+      {
+        "grade": "fail",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q19": [
+      {
+        "grade": "fail",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q20": [
+      {
+        "grade": "partial",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "partial",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      }
+    ],
+    "Q21": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q22": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q23": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      }
+    ],
+    "Q24": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q25": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q26": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q27": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q28": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q29": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      }
+    ],
+    "Q30": [
+      {
+        "grade": "partial",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q31": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q32": [
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": false,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q33": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q34": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q35": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q36": [
+      {
+        "grade": "fail",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q37": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q38": [
+      {
+        "grade": "fail",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q39": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md"
+        ]
+      }
+    ],
+    "Q40": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q41": [
+      {
+        "grade": "fail",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md"
+        ]
+      }
+    ],
+    "Q42": [
+      {
+        "grade": "fail",
+        "handoff": false,
+        "candidates": [
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md"
+        ]
+      }
+    ],
+    "Q43": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt",
+          "returns.md"
+        ]
+      }
+    ],
+    "Q44": [
+      {
+        "grade": "fail",
+        "handoff": false,
+        "candidates": [
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "delivery.txt"
+        ]
+      }
+    ],
+    "Q45": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      }
+    ],
+    "Q46": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      }
+    ],
+    "Q47": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      }
+    ],
+    "Q48": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      }
+    ],
+    "Q49": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": []
+      }
+    ],
+    "Q50": [
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      },
+      {
+        "grade": "pass",
+        "handoff": true,
+        "candidates": [
+          "returns.md",
+          "delivery.txt"
+        ]
+      }
+    ]
+  }
+}
