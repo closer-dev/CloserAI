@@ -1,6 +1,7 @@
 package app
 
 import (
+	"closerai/internal/kernel"
 	"closerai/internal/kernel/channel"
 	"context"
 	"testing"
@@ -73,6 +74,20 @@ func textUpdate(text string) domain.Update {
 	return domain.Update{ID: 1, Message: &domain.Message{
 		ID: 10, ChatID: 7, ChatType: domain.ChatPrivate, From: &domain.User{ID: 7}, Text: text,
 	}}
+}
+
+func TestPrivateDataQuotesRemovedBeforeQueue(t *testing.T) {
+	svc, inbox, _ := setup(t)
+	bot := active
+	bot.TgBotID = 209
+	for _, quote := range []string{kernel.LookupPrefix + "Статус: доставлен", "Справка"} {
+		update := textUpdate("Что это значит?")
+		update.Message.ReplyToBotID = bot.TgBotID
+		update.Message.ReplyText = quote
+		require.NoError(t, svc.deliverUpdate(context.Background(), inbox, bot, update))
+	}
+	require.Empty(t, inbox.got[0].Message.ReplyText)
+	require.Equal(t, "Справка", inbox.got[1].Message.ReplyText)
 }
 
 func TestHandleWebhook(t *testing.T) {

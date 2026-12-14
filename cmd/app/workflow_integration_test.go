@@ -476,6 +476,7 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 		}
 		suite.t = t
 	}
+	verify("restricted agent tools", func() { suite.dataTools(modules.Support) })
 	verify("waitlist release and private Telegram booking", func() { suite.calendar(deliverJSON) })
 	verify("concurrent slot release and offer expiry", suite.bookingRaces)
 	verify("verified orders handoff reminders and approved knowledge gaps", suite.desk)

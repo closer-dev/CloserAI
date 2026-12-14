@@ -39,6 +39,7 @@ func (s *Service) Routes(r gin.IRouter, identity func(*gin.Context) kernel.Ident
 		c.Next()
 	})
 
+	s.toolRoutes(g, identity, owner)
 	s.deskRoutes(g, identity, owner)
 	s.qualityRoutes(g, identity, owner)
 	s.reportRoutes(g, identity, owner)

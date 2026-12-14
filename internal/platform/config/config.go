@@ -14,7 +14,8 @@ type Config struct {
 	HTTPAddr  string `env:"HTTP_ADDR" envDefault:":8080"`
 	PublicURL string `env:"PUBLIC_URL" envDefault:"http://localhost:8080"`
 
-	DatabaseURL string `env:"DATABASE_URL,required"`
+	AgentToolsFile string `env:"AGENT_TOOLS_FILE"`
+	DatabaseURL    string `env:"DATABASE_URL,required"`
 
 	JWTSecret     string `env:"JWT_SECRET,required"`
 	EncryptionKey string `env:"ENCRYPTION_KEY,required"` // base64, 32 байта (AES-256)

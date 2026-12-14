@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"closerai/internal/kernel"
 	"closerai/internal/kernel/channel"
 	"closerai/internal/telegram/domain"
 )
@@ -114,7 +115,7 @@ func (s *Service) deliverUpdate(ctx context.Context, inbox Inbox, bot domain.Cre
 		return nil
 	}
 	if msg, ok := u.CustomerMessage(); ok {
-		if bot.TgBotID <= 0 || msg.ReplyToBotID != bot.TgBotID {
+		if bot.TgBotID <= 0 || msg.ReplyToBotID != bot.TgBotID || strings.HasPrefix(msg.ReplyText, kernel.LookupPrefix) {
 			msg.ReplyText = ""
 		}
 		delivery := inbox
@@ -135,7 +136,7 @@ func (s *Service) deliverUpdate(ctx context.Context, inbox Inbox, bot domain.Cre
 		msg := *u.Message
 		if question, addressed := msg.GroupQuestion(bot); addressed {
 			msg.Text = question
-			if msg.ReplyToBotID != bot.TgBotID {
+			if msg.ReplyToBotID != bot.TgBotID || strings.HasPrefix(msg.ReplyText, kernel.LookupPrefix) {
 				msg.ReplyText = ""
 			}
 			return s.webhookInbox.Deliver(ctx, domain.Inbound{

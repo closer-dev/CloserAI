@@ -15,7 +15,11 @@ type Episode struct {
 	Reason                     string
 	Series, Unresolved, Queued bool
 }
+
+const LookupPrefix = "🔒 Личные данные\n"
+
 type SupportReply struct {
+	Lookup    string
 	EpisodeID uuid.UUID
 	Text      string
 	Buttons   [][]string

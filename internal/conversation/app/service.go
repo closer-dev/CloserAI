@@ -79,6 +79,7 @@ type BotProfile interface {
 type Support interface {
 	Episode(context.Context, kernel.SupportChat, kernel.Episode) error
 	Command(string) bool
+	ResolveLookup(context.Context, kernel.SupportChat, string, string) (string, error)
 	Voice(context.Context, kernel.SupportChat, string, bool, string) (string, kernel.SupportReply, error)
 	IncomingLanguage(context.Context, kernel.SupportChat, int64, string) error
 	Outgoing(context.Context, kernel.SupportChat, string) (string, error)
@@ -251,7 +252,14 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 				if err != nil {
 					return err
 				}
-				if err := s.repo.SaveReturnPrompt(ctx, conv, domain.ReturnPrompt{MessageID: msg.ID, Body: reply.Text, Keyboard: "support:" + string(buttons)}); err != nil {
+				keyboard := "support:" + string(buttons)
+				if reply.Lookup != "" {
+					if in.ChatID <= 0 || in.ChatID != in.Customer.TgUserID || conv.ChatID != in.ChatID {
+						return nil
+					}
+					keyboard = "lookup:" + reply.Lookup
+				}
+				if err := s.repo.SaveReturnPrompt(ctx, conv, domain.ReturnPrompt{MessageID: msg.ID, Body: reply.Text, Keyboard: keyboard}); err != nil {
 					return err
 				}
 				if reply.Handoff && conv.BotReplies() {
@@ -387,6 +395,16 @@ func (s *Service) reply(ctx context.Context, t ReplyTask, grouped bool) error {
 				return nil
 			}
 			response.text = prompt.Body
+			if hash, ok := strings.CutPrefix(prompt.Keyboard, "lookup:"); ok {
+				if s.support == nil || !current.BotReplies() || current.Demo {
+					return nil
+				}
+				value, err := s.support.ResolveLookup(ctx, supportChat(current), question.Text, hash)
+				if err != nil {
+					return err
+				}
+				response.text = value
+			}
 			presentation = s.returnKeyboard(current, prompt.Keyboard)
 			if encoded, ok := strings.CutPrefix(prompt.Keyboard, "support:"); ok {
 				var buttons [][]string
@@ -497,6 +515,9 @@ func (s *Service) deliver(ctx context.Context, conv domain.Conversation, sender 
 			*sent = *sent + 1
 		}
 		presentation = channel.Presentation{}
+		if sender == kernel.SenderBot && strings.HasPrefix(part, kernel.LookupPrefix) {
+			part = "[Личный ответ отправлен клиенту]"
+		}
 		msg, _, err := s.repo.AddMessage(ctx, conv.TenantID, domain.Message{
 			ConversationID: conv.ID, Sender: sender, UserID: user, Text: part,
 			TgMessageID: id, CreatedAt: s.now(), Sources: sources,

@@ -36,6 +36,7 @@ import (
 	"closerai/internal/platform/llm/chatapi"
 	"closerai/internal/platform/llm/ollama"
 	"closerai/internal/platform/logger"
+	"closerai/internal/platform/lookup"
 	"closerai/internal/platform/mailer"
 	"closerai/internal/rag"
 	ragapi "closerai/internal/rag/api"
@@ -192,11 +193,16 @@ func newPlatform(ctx context.Context, cfg config.Config, log *slog.Logger, pool 
 
 // modules — контексты, которым main управляет после сборки (запуск/остановка).
 type modules struct {
+	Support  *support.Service
 	Bot      *bot.Module
 	Telegram *telegram.Module
 }
 
 func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
+	tools, err := lookup.Load(cfg.AgentToolsFile)
+	if err != nil {
+		return nil, nil, fmt.Errorf("agent tools: %w", err)
+	}
 	pool := p.Pool
 	if !cfg.IsDev() {
 		gin.SetMode(gin.ReleaseMode)
@@ -275,6 +281,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	}
 	features.telegram = tgMod.Service
 	supportMod := support.New(pool, p.Jobs, sender{tg: tgMod.Service}, model)
+	supportMod.Tools = tools
 	supportMod.Vendor, supportMod.Model = vendor, cfg.LLMChatModel
 	supportMod.Profile = fmt.Sprint(vendor, "/", cfg.LLMChatModel, "/", cfg.LLMEmbedModel, "/", rag.PromptVersion, "/", cfg.RAGContextTokens)
 	features.support = supportMod
@@ -351,7 +358,7 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	})
 
 	r.NoRoute(httpx.Frontend(web.Dist()))
-	return r, &modules{Telegram: tgMod, Bot: botMod}, nil
+	return r, &modules{Telegram: tgMod, Bot: botMod, Support: supportMod}, nil
 }
 
 func newMailer(cfg config.Config) (mailer.Sender, error) {

@@ -18,9 +18,11 @@ import (
 	"closerai/internal/platform/db"
 	"closerai/internal/platform/jobs"
 	"closerai/internal/platform/llm"
+	"closerai/internal/platform/lookup"
 )
 
 type Service struct {
+	Tools         lookup.Catalog
 	Profile       string
 	Vendor, Model string
 	Note          func(context.Context, uuid.UUID, uuid.UUID, string) error
@@ -56,7 +58,7 @@ func (s *Service) Command(text string) bool {
 	}
 	cmd, _, _ := strings.Cut(strings.ToLower(f[0]), "@")
 	switch cmd {
-	case "/helped", "/need_staff", "/claim_invalid", "/staff_linked", "/orders", "/order", "/wait", "/book", "/decline", "/unbook", "/unwait", "/incidents", "/watch", "/unwatch", "/language", "/branch":
+	case "/lookup", "/helped", "/need_staff", "/claim_invalid", "/staff_linked", "/orders", "/order", "/wait", "/book", "/decline", "/unbook", "/unwait", "/incidents", "/watch", "/unwatch", "/language", "/branch":
 		return true
 	}
 	return false
@@ -89,6 +91,11 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 	}
 	if c.Status != kernel.StatusBot {
 		return kernel.SupportReply{}, nil
+	}
+	if cmd == "/lookup" || !strings.HasPrefix(cmd, "/") {
+		if r, err := s.prepareLookup(ctx, c, text); err != nil || r.Text != "" {
+			return r, err
+		}
 	}
 	if !strings.HasPrefix(cmd, "/") || cmd == "/branch" {
 		r, err := s.branch(ctx, c, text, cmd, fields[1:])

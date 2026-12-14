@@ -1,6 +1,7 @@
 "use client";
 
 import { Bot as BotIcon, Plus, ArrowUpRight, KeyRound, Power, SlidersHorizontal } from "lucide-react";
+import DataTools from "./DataTools";
 import ConfirmAction from "../components/ConfirmAction";
 import ActionDialog from "../components/ActionDialog";
 import PageHeading from "../components/PageHeading";
@@ -137,6 +138,7 @@ function BotCard({ bot, editable }: { bot: Bot; editable: boolean }) {
         </div>
       </header>
       <SettingsForm bot={bot} editable={editable} />
+      {editable && <DataTools bot={bot.id} />}
       {editable && (
         <footer className="bot-footer">
           <ReplaceToken bot={bot} />
