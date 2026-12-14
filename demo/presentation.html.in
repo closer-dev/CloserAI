@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CloserAI · Поддержка интернет-магазина</title>
+<link rel="icon" href="data:image/svg+xml;base64,@@logo@@">
+<style>
+@font-face{font-family:Onest;src:url(data:font/woff2;base64,@@latin@@);font-weight:100 900}
+@font-face{font-family:Onest;src:url(data:font/woff2;base64,@@cyr@@);font-weight:100 900;unicode-range:U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+*{box-sizing:border-box} :root{--ink:#111f39;--blue:#2754f7;--mute:#52627d;--line:#d5deed;--green:#006b5f;--a:clamp(20px,4.7vw,100px)}
+body{margin:0;color:var(--ink);font:clamp(14px,min(1.23vw,1.93vh),22px)/1.44 Onest,Arial,sans-serif;background:#f6f8fc;transition:background .3s}
+button{color:inherit;font:inherit;cursor:pointer;background:none;border:none;padding:0;transition:.18s}button:focus-visible,summary:focus-visible{outline:3px solid #4774fa;outline-offset:4px}button:hover{color:var(--blue)}button:active{transform:scale(.97)}
+b,strong{font-weight:620}p,h1,h2,h3{margin:0}h1,h2,h3{font-weight:570;letter-spacing:-.055em;line-height:1.04;text-wrap:balance}h1{font-size:clamp(64px,min(7.7vw,12vh),155px)}h2{font-size:clamp(40px,min(4.5vw,7.6vh),98px)}h3{font-size:1.5em;letter-spacing:-.035em;line-height:1.22}
+em{font-style:normal;color:var(--blue)}svg{display:block;width:1.25em;height:1.25em}button,nav,.row,.logo,.meta,.tag{display:inline-flex;align-items:center;gap:.56em}
+header,footer{display:flex;align-items:center;justify-content:space-between;padding:0 var(--a);z-index:3;position:relative}
+header{height:clamp(68px,9vh,112px)}.logo{font-size:1.36em;font-weight:690;letter-spacing:-.05em;gap:.36em}.logo img,.mini{width:1.52em}
+nav{border:1px solid #dfe5f0;padding:4px;border-radius:99px;background:#ffffffa8;gap:0;position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;backdrop-filter:blur(16px)}
+nav button{padding:.69em 1.22em;font-size:.81em;font-weight:520;border-radius:99px;color:var(--mute)}
+nav button[aria-current=true],.solid{background:var(--ink);color:white}.round{width:2.7em;height:2.7em;justify-content:center;border:1px solid #c9d4e5;background:#ffffff85;border-radius:50%}.round:hover,.step:hover{background:#fff;border-color:#94b1fa}.main,.step{font-weight:560;background:var(--blue);color:white;border-radius:99px;padding:.95em 1.43em;gap:1em}.main:hover{background:#103cd4;color:white;box-shadow:0 6px 25px #2654f72b}
+footer{height:clamp(64px,9vh,105px);font-size:.87em}.step{background:transparent;color:var(--ink);border:1px solid #c9d4e5;padding:.63em 1.2em}.meta{color:var(--mute);gap:1em;font-size:.93em}.progress{gap:.42em;display:flex}.progress button{width:23px;height:24px;position:relative}.progress button:after{content:'';position:absolute;inset:10px 0;background:#c4cfe4;border-radius:3px}.progress .on:after{background:var(--blue)}.progress .on{width:48px}
+[hidden]{display:none!important}.frame{min-height:100svh;display:flex;flex-direction:column;position:relative;overflow:hidden}main{display:grid;align-items:center;flex:1;padding:10px var(--a);position:relative;z-index:1}section{width:100%;margin:auto;max-width:1760px;animation:show .34s ease-out} @keyframes show{from{opacity:0;transform:translateY(10px)}}.grid{display:grid;grid-template-columns:1fr 1fr;gap:clamp(28px,5vw,105px);align-items:center}.grid>*{min-width:0}
+.eyebrow{font-size:.76em;letter-spacing:.13em;text-transform:uppercase;color:var(--blue);font-weight:650;display:flex;align-items:center;gap:10px;margin-bottom:1.4em}.eyebrow:before{content:'';width:1.8em;height:2px;background:currentColor}
+.intro{grid-template-columns:1.1fr 1fr;gap:0}.hero-copy{z-index:1}.lead{font-size:1.2em;line-height:1.5;color:var(--mute);max-width:38ch;margin-top:1.25em;letter-spacing:-.02em}.intro .main{margin-top:2em}
+body[data-page="0"]{background:radial-gradient(ellipse at 86% 32%,#c7ddff 0%,transparent 48%),radial-gradient(ellipse at 85% 98%,#e0dbff,transparent 55%),#f7faff}
+.art{position:relative;display:grid;place-items:center;isolation:isolate}.art:before{content:'';position:absolute;bottom:2%;left:18%;width:68%;height:8%;background:#2133ab45;filter:blur(25px);border-radius:100%}.art>img{width:min(47vw,71vh);position:relative;filter:drop-shadow(0 16px 18px #3a5db319)}.float{padding:.85em 1.1em;background:#ffffffe8;backdrop-filter:blur(14px);border-radius:1.3em 1.3em .32em 1.3em;position:absolute;right:2%;top:9%;box-shadow:0 12px 40px #2b489426;border:1px solid white;font-weight:530}.float.reply{top:auto;bottom:8%;left:3%;right:auto;border-radius:1.3em 1.3em 1.3em .32em;display:flex;gap:.8em;align-items:center}.float small{display:block;color:var(--mute);font-weight:430;margin-top:2px}
+.panel{padding:clamp(20px,2.1vw,44px);background:white;box-shadow:0 12px 42px #233a6b0a;border:1px solid #e1e6f0;border-radius:26px}.muted{color:var(--mute)}.small,small{font-size:.82em}.tag{padding:.36em .74em;font-size:.76em;border-radius:8px;font-weight:570;background:#e6f7f3;color:var(--green)}.tag:before{content:'';width:.55em;height:.55em;border-radius:50%;background:currentColor}.spread{display:flex;align-items:center;justify-content:space-between;gap:12px}.options{display:grid;margin-top:1.55em;gap:8px}.option{display:flex;width:100%;gap:1em;padding:1em 1.15em;text-align:left;border:1px solid transparent;border-radius:16px;color:var(--mute);font-weight:530;letter-spacing:-.02em}.option[aria-pressed=true]{background:white;border-color:#b4c8ff;color:var(--blue);box-shadow:0 8px 26px #3e6acf0d}.option svg{margin-left:auto;flex-shrink:0}.option span:first-child{font-size:.76em;letter-spacing:.04em}
+.chat{border-radius:26px;background:linear-gradient(125deg,#ddecff,#e6e9ff 72%,#eeecff);padding:clamp(20px,2.3vw,48px);display:flex;flex-direction:column;gap:1.3em;min-height:min(480px,54vh);justify-content:center;border:1px solid #d4e0fa}
+.bubble{padding:1em 1.15em;max-width:91%;border-radius:20px 20px 20px 5px;background:#fff;box-shadow:0 6px 16px #30388508;white-space:pre-line;overflow-wrap:anywhere;line-height:1.54}
+.ask{align-self:flex-end;background:var(--blue);color:white;border-radius:20px 20px 5px 20px}.stamp{font-size:.79em;display:flex;gap:.55em;align-items:center;color:var(--blue);font-weight:650;margin-bottom:.6em}.note{font-size:.86em;line-height:1.45;color:var(--mute);margin-top:1.2em}.head{margin-bottom:clamp(18px,3.8vh,48px)}.head .eyebrow{margin-bottom:.8em}
+#lab .grid{grid-template-columns:1.26fr 1fr;gap:1.6em;align-items:stretch}.pills{display:flex;gap:8px;flex-wrap:wrap;margin:1.3em 0}.pills button{border-radius:99px;border:1px solid #dfe5ef;font-size:.88em;font-weight:540;padding:.54em .94em}.pills button[aria-pressed=true]{background:#e8efff;color:#194eda;border-color:#9bbaff}.pills button:hover{border-color:var(--blue)}
+table{border-collapse:collapse;font-size:.86em;width:100%;text-align:left}td,th{padding:.86em .55em;border-bottom:1px solid #e3e9f2}th{font-size:.88em;color:var(--mute);font-weight:500}tr.hit{color:#1045cb;background:#ecf2ff;font-weight:560}
+#lab .chat{min-height:0;justify-content:flex-start;gap:1em}.chat .note{margin-top:auto}.tools{margin-top:1.3em;display:flex;flex-wrap:wrap;gap:12px;align-items:center}.tools button{font-size:.84em}.link{color:var(--blue);font-weight:560;font-size:.9em}.link:hover{text-decoration:underline}
+#lock{grid-template-columns:1fr 1.1fr}.log{display:grid;gap:.35em}.log .option{padding:.73em 1em}.log .option:before{content:'✓';color:var(--green);font-size:.9em}
+.dark{color:#f6faff;background:linear-gradient(155deg,#172748,#101933);border-color:#182947;box-shadow:0 22px 50px #12277322}.dark .muted,.dark .note{color:#bac9e5}.dark h3{margin:1em 0 .45em}.dark .answer{white-space:pre-line;line-height:1.65;overflow-wrap:anywhere}.line{height:1px;background:#ffffff26;margin:1.15em 0}
+#quality .grid{grid-template-columns:.87fr 1.13fr;gap:4vw}.big{font-size:clamp(70px,min(10vw,16vh),190px);letter-spacing:-.075em;font-weight:530;line-height:1.05;margin:0 0 .15em;color:var(--blue)}.big span{font-size:.47em;color:#8394b2;letter-spacing:-.06em}.plot{display:grid;grid-template-columns:repeat(10,1fr);gap:clamp(5px,.6vw,12px);margin:1.1em 0}.plot button{aspect-ratio:1.35;background:#2855f5;color:white;display:grid;place-items:center;border-radius:7px;font-size:.72em}.plot button:hover{box-shadow:0 0 0 3px #a4bbff;transform:translateY(-2px)}.plot .fail,.fail{background:#ffdfda;color:#8e2d20}.plot .partial,.partial{background:#ffe9ad;color:#775400}
+.stats{display:flex;gap:2em;margin:1.8em 0}.stats strong{font-size:1.8em;display:block;font-weight:580;letter-spacing:-.045em}.stats small{color:var(--mute)}.legend{font-size:.79em;display:flex;flex-wrap:wrap;gap:1.2em}.legend i{display:inline-block;width:.76em;height:.76em;border-radius:3px;margin-right:.42em}.legend i:first-child{vertical-align:baseline}
+dialog{background:white;border:0;border-radius:24px;color:var(--ink);padding:clamp(20px,3vw,40px);width:min(92vw,700px);max-height:88vh;box-shadow:0 20px 90px #0e1e4450}dialog::backdrop{background:#0d183d70;backdrop-filter:blur(6px)}dialog p,pre{margin-top:1em;white-space:pre-wrap;overflow-wrap:anywhere}dialog pre{border-radius:14px;background:#f2f5fb;padding:1em;font: .86em/1.6 ui-monospace,monospace}.ico{display:none}.wideonly{display:inline}
+@media(min-width:901px) and (max-height:790px){main{padding-block:8px}header,footer{height:62px}body{font-size:clamp(14px,1.95vh,15px)}.head{margin-bottom:17px}.eyebrow{margin-bottom:.8em}.chat{gap:.85em}.panel{padding:20px}.log .option{padding:.5em .9em}.stats{margin:1em 0}#quality .panel{padding:17px 24px}.plot{gap:6px;margin:.7em 0}.pills{margin:.85em 0}}
+@media(max-width:1000px){nav button{padding:.6em .79em}}
+@media(max-width:900px){.grid,#lab .grid,#quality .grid,#lock{grid-template-columns:1fr;gap:22px}.grid,.head{max-width:650px;margin-inline:auto}header{height:auto;flex-wrap:wrap;row-gap:16px;padding-top:18px}nav{position:static;transform:none;order:3;flex:0 0 100%;justify-content:space-around;font-size:.96em}main{padding-block:32px}.art>img{width:min(76vw,355px)}.art{font-size:.84em}.hero-copy .lead{max-width:48ch}.intro .main{margin-top:1.2em}.lead{margin-top:.85em}.options{margin-top:1em;gap:3px}.option{padding:.74em .8em}.chat{min-height:0}.wideonly{display:none}h1{font-size:clamp(50px,10.6vw,76px)}h2{font-size:clamp(35px,8.8vw,60px)}.progress button{width:12px}.progress .on{width:22px}.tools{gap:16px}.step{padding:.62em .85em}.stats{margin:1em 0}.panel{padding:18px}.frame{overflow:visible}.head{margin-bottom:18px}footer{height:auto;padding-bottom:22px;gap:10px;flex-wrap:wrap}.meta{gap:8px}.eyebrow{font-size:.72em}.pills{gap:5px}.pills button{padding:.5em .69em}td,th{padding:.72em .32em}.float{right:0}.float.reply{left:0}}
+@media(max-width:470px){:root{--a:15px}.logo{font-size:1.18em}header{row-gap:13px}nav button{font-size:.78em;padding:.6em .56em}.meta .progress{display:none}.plot{gap:4px}.plot button{aspect-ratio:1;border-radius:5px;font-size:.65em}.panel,.chat{border-radius:18px}.chat{padding:16px}.stats{gap:1.3em}.stats strong{font-size:1.55em}td,th{font-size:.9em}.step{font-size:.9em}.bubble{max-width:97%}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style></head>
+<body data-page="0">
+<svg xmlns="http://www.w3.org/2000/svg" class="ico">
+<symbol id="arrow" viewBox="0 0 24 24"><path d="M3 12h17m-7-7 7 7-7 7" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"/></symbol>
+<symbol id="expand" viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+</svg>
+<div class="frame">
+<header>
+<button class="logo" onclick="show(0)" aria-label="CloserAI, начало"><img src="data:image/svg+xml;base64,@@logo@@" alt="">CloserAI</button>
+<nav id="tabs" aria-label="Разделы"></nav>
+<button class="round" id="full" aria-label="На весь экран" title="На весь экран · F"><svg><use href="#expand"/></svg></button>
+</header>
+<main>
+<section class="intro grid">
+<div class="hero-copy">
+<div class="eyebrow">Telegram · Интернет-магазин</div>
+<h1>Где мой<br><em>заказ?</em></h1>
+<p class="lead">CloserAI отвечает по правилам магазина, проверяет заказ в базе и зовёт оператора, когда данных не хватает.</p>
+<button class="main" onclick="show(1)">Начать показ <svg><use href="#arrow"/></svg></button>
+</div>
+<div class="art"><img src="data:image/webp;base64,@@glass@@" alt=""><div class="float">Где мой заказ №C-155?</div><div class="float reply"><img class="mini" src="data:image/svg+xml;base64,@@logo@@" alt=""><div>Передан курьеру<small>Ожидается 15 декабря</small></div></div></div>
+</section>
+<section class="grid" hidden>
+<div><div class="eyebrow">База знаний</div>
+<h2>Когда можно ответить <em>самостоятельно?</em></h2>
+<p class="lead">Выберите вопрос покупателя. Посмотрите, на какое правило опирается агент.</p>
+<div class="options" id="topics"></div></div>
+<div><div class="chat"><div class="spread"><b>Магазин «Север»</b><span class="tag" id="origin"></span></div>
+<div class="bubble ask" id="question"></div><div class="bubble"><div class="stamp"><img class="mini" src="data:image/svg+xml;base64,@@logo@@" alt="">CloserAI</div><div id="answer"></div></div>
+<div class="note" id="why"></div></div><p class="note">Сохранённые ответы Qwen3 4B из контрольного прогона.</p></div>
+</section>
+<section id="lab" hidden>
+<div class="head"><div class="eyebrow">Данные клиента</div><h2>Один номер заказа. <em>Три клиента.</em></h2></div>
+<div class="grid">
+<div class="panel">
+<div class="spread"><h3>Заказы</h3><span class="tag" id="dbstate">Загрузка SQLite</span></div>
+<div id="customers" class="pills" aria-label="Выберите клиента"></div>
+<table><thead><tr><th>Клиент</th><th>Магазин</th><th>Заказ</th><th>Статус</th></tr></thead><tbody id="rows"></tbody></table>
+<p class="note">Бот магазина «Север» получает Telegram ID из личного чата. Номер заказа сам по себе не даёт доступа.</p>
+<div class="tools"><button id="change" class="main">Отметить доставку</button><button id="query" class="link">Показать SQL</button><button id="reset" class="link">Сбросить</button></div>
+</div>
+<div class="chat" aria-live="polite">
+<div class="spread"><b id="who">Клиент</b><span class="muted small">Личный чат</span></div>
+<div class="bubble ask">Где мой заказ №C-155?</div>
+<div class="bubble"><div class="stamp"><img class="mini" src="data:image/svg+xml;base64,@@logo@@" alt="">CloserAI</div><div id="result">Загружаем базу…</div></div>
+<div class="note" id="match"></div></div>
+</div>
+<p class="note">Интерактивная модель на SQLite в браузере. Статус меняет ведущий показа. Агент только читает данные.</p>
+</section>
+<section id="lock" class="grid" hidden>
+<div><div class="eyebrow">Границы доступа</div>
+<h2>Что увидит <em>покупатель?</em></h2>
+<p class="note">Шесть проверок на локальной сборке CloserAI. Выберите событие, чтобы увидеть исходный ответ.</p>
+<div class="log" id="checks"></div></div>
+<div><div class="panel dark">
+<div class="spread"><span class="tag">Проверка пройдена</span><span id="timing" class="small muted"></span></div>
+<h3 id="checktitle"></h3><div class="small muted" id="checkq"></div><div class="line"></div>
+<p id="checkanswer" class="answer"></p><div class="line"></div>
+<div class="note" id="checkwhy"></div></div>
+<p class="note">Вебхук → очередь → источник SQLite → тестовый Telegram API. Измерено на локальном компьютере без сети Telegram.</p></div>
+</section>
+<section id="quality" hidden>
+<div class="head"><div class="eyebrow">Результаты испытаний</div><h2>Как изменилось <em>качество?</em></h2></div>
+<div class="grid">
+<div><div class="big"><b id="score" style="font-weight:inherit">48</b><span> / 50</span></div><p><span id="summary">полностью верных результатов.</span><br>Доля выросла с 80% до 96%.</p>
+<div class="stats"><div><strong id="known">30 / 32</strong><small>ответов по базе</small></div><div><strong id="handoff">18 / 18</strong><small>передач оператору</small></div></div>
+<button class="link" id="method">Методика и ограничения <svg><use href="#arrow"/></svg></button>
+</div>
+<div class="panel"><div class="spread"><b>Контрольная выборка</b><div class="pills" style="margin:0" id="compare"></div></div>
+<div class="plot" id="plot"></div>
+<div id="legend" class="legend"></div>
+<p class="note">Нажмите на номер для разбора. В новой версии Q23 ушёл к оператору без необходимости, а в Q29 пропущен один шаг.</p></div>
+</div><p class="note">Локальная Qwen3 4B · 50 одинаковых вопросов на каждую версию · 14 декабря 2026</p>
+</section>
+</main>
+<footer><div class="meta"><span id="number"></span><div class="progress" id="dots"></div><span class="wideonly">15 декабря 2026</span></div>
+<div class="row"><button id="back" class="round" aria-label="Назад"><svg style="transform:rotate(180deg)"><use href="#arrow"/></svg></button><button class="step" id="next"><span></span><svg><use href="#arrow"/></svg></button></div>
+</footer></div>
+<dialog id="detail"><div class="spread"><h3 id="dtitle"></h3><button class="round" onclick="detail.close()" aria-label="Закрыть" style="flex:none">✕</button></div><div id="detailbody"></div></dialog>
+<script>@@sqljs@@</script>
+<script>
+'use strict';
+const by=id=>document.getElementById(id),cases=@@cases@@,logs=@@transcript@@,detail=by('detail');
+const sections=[...document.querySelectorAll('main section')],titles=['Начало','Знания','Заказы','Доступ','Итоги'];
+const icon='<svg aria-hidden="true"><use href="#arrow"/></svg>';
+let current=0;
+function button(where,label,onClick,css=''){
+ const x=document.createElement('button');x.className=css;x.textContent=label;x.onclick=onClick;by(where).append(x);return x;
+}
+function setActive(parent,index){[...by(parent).children].forEach((el,i)=>el.setAttribute('aria-pressed',String(i===index)))}
+function text(id,value){by(id).textContent=value}
+function modal(title,...parts){
+ text('dtitle',title);by('detailbody').replaceChildren();
+ parts.forEach(item=>{const el=document.createElement(Array.isArray(item)?'pre':'p');el.textContent=Array.isArray(item)?item[0]:item;by('detailbody').append(el)});
+ detail.showModal();
+}
+titles.forEach((v,i)=>{button('tabs',v,()=>show(i));button('dots','',()=>show(i)).setAttribute('aria-label',v)});
+function show(i){
+ current=(i+sections.length)%sections.length;
+ document.body.dataset.page=current;
+ sections.forEach((el,k)=>{el.hidden=k!==current;by('tabs').children[k].setAttribute('aria-current',String(k===current));by('dots').children[k].classList.toggle('on',k===current)});
+ text('number','0'+(current+1)+' / 05');
+ by('back').disabled=current===0;by('back').style.visibility=current?'visible':'hidden';
+ by('next').firstElementChild.textContent=['База знаний','Проверить заказ','Проверки доступа','К результатам','В начало'][current];
+ window.scrollTo(0,0);
+}
+by('back').onclick=()=>show(current-1);by('next').onclick=()=>show(current+1);
+by('full').hidden=!document.fullscreenEnabled;
+by('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+document.addEventListener('keydown',e=>{
+ if(detail.open||e.altKey||e.ctrlKey||e.metaKey)return;
+ if(e.key==='ArrowRight'||e.key==='PageDown'){e.preventDefault();show(current+1)}
+ if(e.key==='ArrowLeft'||e.key==='PageUp'){e.preventDefault();show(Math.max(0,current-1))}
+ if(e.key==='Home')show(0);if(e.key==='End')show(4);
+ if(e.key.toLowerCase()==='f'&&!by('full').hidden)by('full').click();
+});
+detail.onclick=e=>{if(e.target===detail&&e.clientX<detail.getBoundingClientRect().left)detail.close()};
+const topics=[
+ [7,'Когда появится трек-номер?','Доставка','В правилах доставки есть точное условие. Повторный поиск нашёл его по словам «номер для отслеживания».'],
+ [20,'Как считать сроки возврата?','Возврат','У заявки и выплаты разные события начала и разные типы дней. Оба условия есть в документе о возврате.'],
+ [44,'Сколько стоит доставка к минуте?','Оператор','В базе есть основной тариф, но не указана цена этой услуги. Агент передал вопрос специалисту.']
+];
+function topic(i){
+ const [n,,origin,why]=topics[i],data=cases[n-1];
+ setActive('topics',i);text('question',data.q);text('answer',data.answer.replaceAll(' [1]',''));text('origin',origin);text('why',why);
+}
+topics.forEach((a,i)=>{const b=button('topics','',()=>topic(i),'option');b.innerHTML='<span>0'+(i+1)+'</span>'+a[1]+icon});topic(0);
+const bytes=s=>Uint8Array.from(atob(s),x=>x.charCodeAt(0));
+let db,selected=851;
+const query='SELECT telegram_id, store_code, order_ref,\n       status, tracking, expected\nFROM orders\nWHERE telegram_id = ? AND store_code = ?\n  AND order_ref = ?\nLIMIT 2';
+function select(id){
+ if(!db)return;
+ selected=id;setActive('customers',id-851);
+ const q=db.prepare(query);q.bind([id,'north','C-155']);const found=[];
+ while(q.step())found.push(q.get());q.free();
+ const row=found.length===1&&found[0][0]===id&&found[0][1]==='north'&&found[0][2]==='C-155'?found[0]:null;
+ text('who','Клиент '+id);
+ text('result',row?'Доставка заказа\nСтатус: '+row[3]+'\nТрек-номер: '+row[4]+'\nПлановая дата: '+row[5]:logs[2].answer.split('\n').slice(1).join('\n'));
+ text('match',row?'Найдена одна запись. В ответе только статус, трек-номер и дата.':'Доступных строк нет. Заказы других клиентов остаются закрыты.');
+ by('rows').replaceChildren();
+ for(const r of db.exec('SELECT telegram_id, store_code, order_ref, status FROM orders ORDER BY rowid')[0].values){
+  const tr=document.createElement('tr');if(row&&r[0]===id&&r[1]==='north')tr.className='hit';
+  [r[0],r[1]==='north'?'Север':'Юг',r[2],r[3]].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td)});by('rows').append(tr)
+ }
+ by('change').hidden=!row||row[3]==='Доставлен'
+}
+[851,852,853].forEach(id=>button('customers','Клиент '+id,()=>select(id)));
+function reset(){
+ if(!db)return;
+ db.run("UPDATE orders SET status=CASE telegram_id WHEN 851 THEN 'Передан курьеру' ELSE 'Готов к выдаче' END WHERE store_code='north'");select(851)
+}
+by('change').onclick=()=>{db.run("UPDATE orders SET status='Доставлен' WHERE telegram_id=? AND store_code='north' AND order_ref='C-155'",[selected]);select(selected)};
+by('reset').onclick=reset;
+by('query').onclick=()=>modal('Запрос к SQLite','Эта выборка выполняется в браузере. Данные вымышлены. В работающем боте идентификатор клиента берётся из личного чата, магазин задан настройками инструмента.',[query],['Параметры    '+selected+'   ·   north   ·   C-155'],'Две строки нужны для проверки уникальности. Если совпадений больше одного, агент не показывает результат. Поле internal_note отсутствует в выборке.');
+initSqlJs({wasmBinary:bytes('@@wasm@@')}).then(SQL=>{
+ db=new SQL.Database(bytes('@@db@@'));reset();text('dbstate','SQLite · локально');
+}).catch(e=>{text('dbstate','Ошибка SQLite');text('result','Откройте файл в Chrome или Safari с поддержкой WebAssembly.');console.error(e)});
+const checks=[
+ ['Заказ первого клиента','Для клиента 851 найдена одна запись в магазине «Север». Служебное поле в ответ не вошло.'],
+ ['Тот же номер у другого клиента','У клиента 852 свой заказ C-155. Ни статус, ни трек-номер первого клиента не раскрыты.'],
+ ['Клиент без заказа','По одному номеру нельзя подтвердить право на заказ. Агент не сообщает, кому он принадлежит.'],
+ ['Статус изменился в базе','После изменения строки в SQLite тот же вопрос дал новый ответ. Повторная загрузка документов не потребовалась.'],
+ ['Запрос закрытого поля','В команду добавлено имя служебного поля. Разрешён только один аргумент — номер заказа. Чтения базы не было.'],
+ ['Владелец отключил доступ','После отзыва доступа тот же инструмент больше не выполняет запросы.']
+];
+function audit(i){
+ const r=logs[i];setActive('checks',i);text('checktitle','Клиент '+r.customer);text('checkq',r.question);text('checkanswer',r.answer);text('checkwhy',checks[i][1]);text('timing',r.ms+' мс');
+}
+checks.forEach(([title],i)=>{const b=button('checks',title,()=>audit(i),'option');b.insertAdjacentHTML('beforeend',icon)});audit(0);
+const names={pass:'Верно',partial:'Частично',fail:'Ошибка'};
+function compare(mode){
+ setActive('compare',mode);by('plot').replaceChildren();by('legend').replaceChildren();
+ text('score',mode?'48':'40');text('known',mode?'30 / 32':'26 / 32');text('handoff',mode?'18 / 18':'14 / 18');
+ text('summary',mode?'полностью верных результатов после обновления.':'полностью верных результатов до обновления.');
+ const key=mode?'grade':'old';
+ cases.forEach((v,i)=>{
+  const b=button('plot',v.id.slice(1),()=>modal(v.id+' · '+names[v[key]],'Вопрос покупателя\n'+v.q,'Ожидаемый результат\n'+v.expected,'До обновления\n'+v.previous,'После обновления\n'+v.answer,'До обновления — '+names[v.old].toLowerCase()+'. После — '+names[v.grade].toLowerCase()+'.'),v[key]);
+  b.title=v.q;b.setAttribute('aria-label',v.id+' — '+names[v[key]]);
+ });
+ Object.entries(names).forEach(([grade,label],i)=>{
+  const span=document.createElement('span');span.innerHTML='<i style="background:'+['#2855f5','#ffe9ad','#ffdfda'][i]+'"></i>'+label+' · '+cases.filter(v=>v[key]===grade).length;by('legend').append(span)
+ });
+}
+button('compare','До',()=>compare(0));button('compare','После',()=>compare(1));compare(1);
+by('method').onclick=()=>{
+ modal('Как измеряли качество','Одинаковые вопросы и два документа магазина «Север». В каждой версии по 32 вопроса о правилах и 18 сценариев с обязательной передачей оператору. Один прогрев на версию исключён. Порядок версий чередовался.',
+ ['                         До       После\nПолные ответы            26/32    30/32\nВерные передачи          14/18    18/18\nЛишние передачи          1        1\nМедиана, с               3,38     2,81\n95-й процентиль, с       8,09     7,97'],
+ 'Сборки 282d8d4 и 9f94e18. Локальная Qwen3 4B, BGE-M3, порог 0,5. Оценка вручную. Набор использовался при отладке, поэтому результат не гарантирует такую же точность на новых вопросах.',
+ 'Демонстрация заказов выполнена отдельно на сборке 7c69d4a. В HTML работает копия SQLite. Время в разделе «Доступ» относится к локальному прогону приложения с тестовым Telegram API.');
+ const license=document.createElement('details');license.innerHTML='<summary>Лицензии Onest и SQL.js</summary><pre></pre>';license.querySelector('pre').textContent=by('lic').textContent;by('detailbody').append(license)
+};
+show(0);
+</script>
+<div id="lic" hidden>@@licenses@@</div></body></html>
