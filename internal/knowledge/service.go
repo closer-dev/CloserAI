@@ -107,6 +107,12 @@ func (s *Service) Search(ctx context.Context, tenant uuid.UUID, scope kernel.Kno
 	if err := llm.ValidateEmbedding(vector); err != nil {
 		return nil, err
 	}
+	if scope.PreviewDocument != uuid.Nil && (scope.Audience == uuid.Nil || scope.PublishedOnly || scope.BotID != uuid.Nil || scope.TelegramUser != 0) {
+		return nil, errors.New("knowledge: invalid preview")
+	}
+	if (scope.TelegramUser != 0 || scope.BotID != uuid.Nil) && (scope.Audience != uuid.Nil || scope.PublishedOnly) {
+		return nil, errors.New("knowledge: ambiguous scope")
+	}
 	access := "team"
 	switch {
 	case scope.PublishedOnly:
@@ -120,7 +126,7 @@ func (s *Service) Search(ctx context.Context, tenant uuid.UUID, scope kernel.Kno
 	}
 	rows, err := s.queries(ctx).SearchChunks(ctx, sqlcgen.SearchChunksParams{
 		TenantID: tenant, Question: question, QueryEmbedding: pgvector.NewVector(vector), EmbedModel: s.modelName,
-		PreviewDocument: uuid.NullUUID{UUID: scope.PreviewDocument, Valid: scope.PreviewDocument != uuid.Nil}, Access: access, BotID: uuid.NullUUID{UUID: scope.BotID, Valid: scope.BotID != uuid.Nil}, UserID: scope.TelegramUser,
+		Audience: uuid.NullUUID{UUID: scope.Audience, Valid: scope.Audience != uuid.Nil}, PreviewDocument: uuid.NullUUID{UUID: scope.PreviewDocument, Valid: scope.PreviewDocument != uuid.Nil}, Access: access, BotID: uuid.NullUUID{UUID: scope.BotID, Valid: scope.BotID != uuid.Nil}, UserID: scope.TelegramUser,
 	})
 	if err != nil {
 		return nil, err
@@ -244,3 +250,5 @@ func (s *Service) embed(ctx context.Context, chunks []domain.Chunk) ([][]float32
 	}
 	return vectors, nil
 }
+
+func (s *Service) Profile() string { return s.modelName }

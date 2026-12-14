@@ -12,6 +12,7 @@ import (
 
 	"github.com/ollama/ollama/api"
 
+	"closerai/internal/kernel"
 	"closerai/internal/platform/llm"
 )
 
@@ -75,6 +76,9 @@ func (p *Provider) Chat(ctx context.Context, msgs []llm.Message, opts llm.ChatOp
 	var answer string
 	err := p.client.Chat(ctx, req, func(r api.ChatResponse) error {
 		answer += r.Message.Content
+		if r.Done && opts.OnUsage != nil {
+			opts.OnUsage(kernel.TokenUsage{Prompt: r.PromptEvalCount, Completion: r.EvalCount, Total: r.PromptEvalCount + r.EvalCount})
+		}
 		return nil
 	})
 	if err != nil {

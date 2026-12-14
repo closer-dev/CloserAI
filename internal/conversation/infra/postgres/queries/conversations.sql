@@ -80,7 +80,12 @@ ORDER BY c.last_message_at DESC, c.id
 LIMIT sqlc.arg(page_size) OFFSET sqlc.arg(page_offset);
 
 -- name: ListMessages :many
-SELECT m.* FROM messages m
+SELECT m.id,m.conversation_id,m.sender,m.user_id,m.text,m.tg_message_id,
+ (SELECT jsonb_agg(CASE WHEN d.id IS NULL THEN jsonb_build_object('title','Версия недоступна') ELSE src END ORDER BY ord)
+ FROM jsonb_array_elements(nullif(m.sources,'null'::jsonb)) WITH ORDINALITY x(src,ord)
+ LEFT JOIN documents d ON d.id=(src->>'document_id')::uuid AND d.tenant_id=c.tenant_id AND d.telegram_bot_id IS NULL
+ AND team_document_visible(c.tenant_id,c.bot_id,d.id))::jsonb AS sources,m.created_at,m.attachment
+ FROM messages m
 JOIN conversations c ON c.id = m.conversation_id
 WHERE c.tenant_id = sqlc.arg(tenant_id) AND m.conversation_id = sqlc.arg(conversation_id)
   AND (sqlc.arg(before_id)::bigint = 0 OR m.id < sqlc.arg(before_id))

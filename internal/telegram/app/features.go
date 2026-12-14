@@ -15,7 +15,7 @@ import (
 // InlineSearch retrieves only material the tenant has published for use outside
 // a private bot conversation.
 type InlineSearch interface {
-	Articles(context.Context, uuid.UUID, string) ([]domain.InlineArticle, error)
+	Articles(context.Context, uuid.UUID, uuid.UUID, string) ([]domain.InlineArticle, error)
 }
 
 type queryAPI interface {
@@ -37,7 +37,7 @@ func (s *Service) answerQuery(ctx context.Context, creds domain.Credentials, q d
 	var articles []domain.InlineArticle
 	if question := strings.TrimSpace(q.Text); question != "" {
 		var err error
-		articles, err = s.inline.Articles(queryCtx, creds.TenantID, question)
+		articles, err = s.inline.Articles(queryCtx, creds.TenantID, creds.BotID, question)
 		if err != nil {
 			s.log.WarnContext(ctx, "telegram: поиск для быстрого ответа недоступен", "bot_id", creds.BotID, "err", err)
 		}

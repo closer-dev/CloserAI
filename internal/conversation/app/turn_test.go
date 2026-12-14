@@ -140,3 +140,40 @@ func TestQuotedAnswerAndCourtesy(t *testing.T) {
 	require.Len(t, e.answers.asked, 1)
 	require.Len(t, e.sender.sent, 3)
 }
+
+type episodeRecorder struct {
+	Support
+	gaps     []string
+	episodes []kernel.Episode
+}
+
+func (r *episodeRecorder) Gap(_ context.Context, _ kernel.SupportChat, _ int64, text, reason string) error {
+	r.gaps = append(r.gaps, text+"/"+reason)
+	return nil
+}
+func (r *episodeRecorder) Episode(_ context.Context, _ kernel.SupportChat, e kernel.Episode) error {
+	r.episodes = append(r.episodes, e)
+	return nil
+}
+func TestMixedSeriesGapWithoutQueue(t *testing.T) {
+	e := setup(t, "")
+	ctx := context.Background()
+	task := e.handleAndTask(t, "Сколько стоит доставка?")
+	e.handleAndTask(t, "А хранение можно продлить?")
+	events := &episodeRecorder{}
+	e.svc.support = events
+	e.svc.answers = scriptedAnswers{series: func(context.Context, AnswerRequest, []string) ([]kernel.ReplyPart, error) {
+		return []kernel.ReplyPart{{Messages: []int{1}, Text: "349 ₽"}, {Messages: []int{2}, Handoff: true, Reason: "no_relevant_context", Detail: "no_answer"}}, nil
+	}}
+	for range 2 {
+		require.NoError(t, e.svc.Reply(ctx, task))
+	}
+	require.Len(t, e.sender.sent, 2)
+	require.Equal(t, "349 ₽", e.sender.sent[0].text)
+	require.Contains(t, e.sender.sent[1].text, "/operator")
+	require.Equal(t, kernel.StatusBot, e.repo.convs[task.ConversationID].Status)
+	require.Equal(t, []string{"А хранение можно продлить?/no_relevant_context"}, events.gaps)
+	require.Len(t, events.episodes, 2)
+	require.True(t, events.episodes[1].Unresolved)
+	require.False(t, events.episodes[1].Queued)
+}

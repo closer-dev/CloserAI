@@ -143,3 +143,8 @@ func TestReturnIntentAndEscape(t *testing.T) {
 	require.Empty(t, e.repo.returns)
 	require.Contains(t, e.sender.sent[len(e.sender.sent)-1].text, "Подключаю специалиста")
 }
+
+func TestReturnActionMinimalPair(t *testing.T) {
+	require.Empty(t, returnAction(domain.Message{Text: "Как оформить возврат?"}))
+	require.Equal(t, "/return", returnAction(domain.Message{Text: "Оформи возврат"}))
+}

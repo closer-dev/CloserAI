@@ -1,6 +1,8 @@
 """Run CloserAI's demo support cases through the authenticated RAG sandbox."""
 import argparse
+from datetime import datetime, timezone
 import getpass
+import hashlib
 import json
 import os
 import time
@@ -18,6 +20,8 @@ def main():
     parser.add_argument("--bot", required=True, help="Telegram username of the demo bot")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--ids", nargs="+", help="Run selected case IDs")
+    parser.add_argument("--build-sha", help="Git SHA of the sandbox server")
+    parser.add_argument("--model", help="Configured sandbox model, without credentials")
     args = parser.parse_args()
     origin = urlsplit(args.base)
     if origin.scheme != "https" and not (
@@ -45,20 +49,31 @@ def main():
     if len(docs) != 2 or {doc["filename"] for doc in docs if doc["status"] == "ready"} != {"delivery.txt", "returns.md"}:
         parser.error("Use the demo workspace with only the two indexed testdata/manual documents.")
     filenames = {doc["id"]: doc["filename"] for doc in docs}
+    revisions = sorted((doc["id"], doc["updated_at"]) for doc in docs)
+    settings = dict(mode="sandbox", build_sha=args.build_sha, model=args.model,
+                    utc=datetime.now(timezone.utc).isoformat(), threshold=bot.get("handoff_threshold"),
+                    index_sha=hashlib.sha256(json.dumps(revisions).encode()).hexdigest(),
+                    prompt_sha=hashlib.sha256(bot.get("system_prompt", "").encode()).hexdigest(),
+                    temperature=0.2, max_tokens=450)
     with args.output.open("x", encoding="utf-8") as out:
         for case in cases:
             body = {key: case[key] for key in ("question", "history") if key in case}
             started = time.monotonic()
-            row = {"id": case["id"]}
+            row = {"id": case["id"], "settings": settings.copy()}
             try:
                 reply = api("/rag/test", {**body, "bot_id": bot["id"]})
                 row.update(answer=reply["answer"], handoff=reply["handoff"], reason=reply.get("handoff_reason"),
                            sources=[{"file": filenames[src["document_id"]], "similarity": round(src["similarity"], 4)}
                                     for src in reply["sources"]])
+                info = reply.get("search", {})
+                row["settings"].update(search=info.get("profile"), prompt=info.get("prompt"),
+                                       context_tokens=info.get("context_tokens"))
+                row["detail"] = reply.get("detail")
+                row["cited"] = [filenames[src["document_id"]] for src in reply.get("cited", [])]
                 if "usage" in reply:
                     row["usage"] = reply["usage"]
             except (HTTPError, URLError, TimeoutError, ConnectionError) as exc:
-                row["error"] = str(exc)
+                row["error"] = type(exc).__name__
             row["seconds"] = round(time.monotonic() - started, 3)
             out.write(json.dumps(row, ensure_ascii=False) + "\n")
             out.flush()

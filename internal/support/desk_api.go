@@ -54,15 +54,14 @@ func (s *Service) deskRoutes(g *gin.RouterGroup, identity func(*gin.Context) ker
 		reply(c, items, err)
 	})
 	g.GET("/gaps", owner, func(c *gin.Context) {
-		rows, err := s.pool.Query(c.Request.Context(), `SELECT t.id::text AS id,t.title,count(*) AS occurrences,t.approved_answer,t.document_id::text AS document_id,
-		(SELECT array(SELECT DISTINCT example FROM support_gaps g2 WHERE g2.topic_id=t.id ORDER BY example LIMIT 3)) AS examples
-		FROM support_gap_topics t JOIN support_gaps g ON g.topic_id=t.id WHERE t.bot_id=$1 GROUP BY t.id ORDER BY count(*) DESC,t.title LIMIT 100`, botID(c))
-		if err != nil {
-			httpx.Fail(c, err)
-			return
-		}
-		items, err := pgx.CollectRows(rows, pgx.RowToMap)
-		reply(c, items, err)
+		s.list(c, `SELECT t.id::text,t.title,count(*) AS occurrences,t.approved_answer,t.document_id::text,t.proposed,t.dismissed,t.fixed_at,u.name AS responsible,
+ count(DISTINCT m.conversation_id) AS chats,max(g.created_at) AS latest,count(*) FILTER(WHERE g.created_at>t.fixed_at) AS reopened,
+ (array_agg(coalesce(e.reason,'unknown') ORDER BY g.created_at DESC))[1] AS reason,
+ (array_agg(g.example ORDER BY g.created_at DESC))[1:3] AS examples,(array_agg(g.id ORDER BY g.created_at DESC))[1:3] AS example_ids
+ FROM support_gap_topics t JOIN support_gaps g ON g.topic_id=t.id LEFT JOIN messages m ON m.id=g.message_id
+ LEFT JOIN support_episodes e ON e.question_id=m.id LEFT JOIN users u ON u.id=t.responsible
+ WHERE t.bot_id=$1 AND g.created_at>=now()-make_interval(days=>$2) AND NOT g.excluded
+ GROUP BY t.id,u.name ORDER BY count(*) DESC,t.title LIMIT 100`, botID(c), days(c))
 	})
 	g.POST("/gaps/:id/approve", owner, func(c *gin.Context) {
 		id, err := uuid.Parse(c.Param("id"))
@@ -76,7 +75,7 @@ func (s *Service) deskRoutes(g *gin.RouterGroup, identity func(*gin.Context) ker
 		if !body(c, &v) {
 			return
 		}
-		answer := strings.TrimSpace(v.Answer)
+		answer := mask(strings.TrimSpace(v.Answer), nil)
 		if answer == "" {
 			invalid(c, "нужен утверждённый ответ")
 			return
@@ -100,6 +99,9 @@ func (s *Service) deskRoutes(g *gin.RouterGroup, identity func(*gin.Context) ker
 			}
 			document, err = s.PublishFAQ(ctx, identity(c).TenantID, "FAQ · "+title, title+"\n\n"+answer)
 			if err != nil {
+				return err
+			}
+			if _, err = q.Exec(ctx, `UPDATE bot_knowledge SET documents=array_append(documents,$2::uuid) WHERE bot_id=$1`, botID(c), document); err != nil {
 				return err
 			}
 			_, err = q.Exec(ctx, "UPDATE support_gap_topics SET document_id=$2,approved_answer=$3 WHERE id=$1", id, document, answer)

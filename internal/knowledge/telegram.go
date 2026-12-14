@@ -138,11 +138,11 @@ type PublishedSnippet struct {
 	Excerpt string
 }
 
-func (s *Service) PublishedSnippets(ctx context.Context, tenant uuid.UUID, query string) ([]PublishedSnippet, error) {
+func (s *Service) PublishedSnippets(ctx context.Context, tenant, bot uuid.UUID, query string) ([]PublishedSnippet, error) {
 	if query == "" {
 		return nil, nil
 	}
-	rows, err := s.queries(ctx).FindPublishedSnippets(ctx, sqlcgen.FindPublishedSnippetsParams{TenantID: tenant, Question: query})
+	rows, err := s.queries(ctx).FindPublishedSnippets(ctx, sqlcgen.FindPublishedSnippetsParams{Audience: bot, TenantID: tenant, Question: query})
 	if err != nil {
 		return nil, err
 	}

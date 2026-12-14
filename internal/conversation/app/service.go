@@ -49,6 +49,7 @@ type ReplyScheduler interface {
 
 // AnswerRequest — вопрос клиента, на который нужен ответ бота.
 type AnswerRequest struct {
+	MessageIDs     []int64
 	Quotes         []string
 	TenantID       uuid.UUID
 	BotID          uuid.UUID
@@ -58,6 +59,7 @@ type AnswerRequest struct {
 }
 
 type Answer struct {
+	Detail  string
 	Text    string
 	Sources []kernel.Source
 	Handoff bool
@@ -75,6 +77,7 @@ type BotProfile interface {
 }
 
 type Support interface {
+	Episode(context.Context, kernel.SupportChat, kernel.Episode) error
 	Command(string) bool
 	Voice(context.Context, kernel.SupportChat, string, bool, string) (string, kernel.SupportReply, error)
 	IncomingLanguage(context.Context, kernel.SupportChat, int64, string) error
@@ -252,7 +255,7 @@ func (s *Service) HandleIncoming(ctx context.Context, in Incoming) error {
 					return err
 				}
 				if reply.Handoff && conv.BotReplies() {
-					if err := s.changeStatus(ctx, conv, kernel.StatusWaitingOperator, uuid.NullUUID{}, reply.Text); err != nil {
+					if err := s.changeEpisodeStatus(ctx, conv, kernel.StatusWaitingOperator, uuid.NullUUID{}, reply.Text, reply.EpisodeID); err != nil {
 						return err
 					}
 				}
@@ -453,7 +456,7 @@ func (s *Service) answerQuestion(ctx context.Context, conv domain.Conversation, 
 	defer stopTyping()
 	answer, err := s.answers.Answer(ctx, AnswerRequest{
 		TenantID: conv.TenantID, BotID: conv.BotID, ConversationID: conv.ID,
-		Question: s.expandQuestion(question.Text), History: history,
+		MessageIDs: []int64{question.ID}, Question: s.expandQuestion(question.Text), History: history,
 	})
 	slog.InfoContext(ctx, "ответ RAG", "bot_id", conv.BotID, "duration_ms", time.Since(start).Milliseconds(),
 		"handoff", answer.Handoff, "reason", answer.Reason, "failed", err != nil)

@@ -21,15 +21,17 @@ import (
 )
 
 type Service struct {
-	Note         func(context.Context, uuid.UUID, uuid.UUID, string) error
-	UploadPolicy func(context.Context, uuid.UUID, string, string, []byte) (uuid.UUID, error)
-	PolicyAnswer func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string) (PolicyAnswer, error)
-	PublishFAQ   func(context.Context, uuid.UUID, string, string) (uuid.UUID, error)
-	pool         *pgxpool.Pool
-	tx           *db.TxManager
-	queue        *jobs.Queue
-	sender       channel.Sender
-	model        llm.Provider
+	Profile       string
+	Vendor, Model string
+	Note          func(context.Context, uuid.UUID, uuid.UUID, string) error
+	UploadPolicy  func(context.Context, uuid.UUID, string, string, []byte) (uuid.UUID, error)
+	PolicyAnswer  func(context.Context, uuid.UUID, uuid.UUID, uuid.UUID, string) (PolicyAnswer, error)
+	PublishFAQ    func(context.Context, uuid.UUID, string, string) (uuid.UUID, error)
+	pool          *pgxpool.Pool
+	tx            *db.TxManager
+	queue         *jobs.Queue
+	sender        channel.Sender
+	model         llm.Provider
 }
 
 func New(pool *pgxpool.Pool, queue *jobs.Queue, sender channel.Sender, model llm.Provider) *Service {
@@ -54,7 +56,7 @@ func (s *Service) Command(text string) bool {
 	}
 	cmd, _, _ := strings.Cut(strings.ToLower(f[0]), "@")
 	switch cmd {
-	case "/claim_invalid", "/staff_linked", "/orders", "/order", "/wait", "/book", "/decline", "/unbook", "/unwait", "/incidents", "/watch", "/unwatch", "/language", "/branch":
+	case "/helped", "/need_staff", "/claim_invalid", "/staff_linked", "/orders", "/order", "/wait", "/book", "/decline", "/unbook", "/unwait", "/incidents", "/watch", "/unwatch", "/language", "/branch":
 		return true
 	}
 	return false
@@ -66,6 +68,8 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 	}
 	cmd, _, _ := strings.Cut(strings.ToLower(fields[0]), "@")
 	switch cmd {
+	case "/helped", "/need_staff":
+		return s.feedback(ctx, c, cmd, fields[1:])
 	case "/language":
 		return s.language(ctx, c, fields[1:])
 	case "/voice_ok", "/voice_edit", "/voice_cancel":

@@ -40,7 +40,25 @@ func (s *Service) Routes(r gin.IRouter, identity func(*gin.Context) kernel.Ident
 	})
 
 	s.deskRoutes(g, identity, owner)
+	s.qualityRoutes(g, identity, owner)
+	s.reportRoutes(g, identity, owner)
 	s.policyRoutes(g, owner)
+	s.scopeRoutes(g, owner)
+	g.POST("/drafts/:id/review", owner, func(c *gin.Context) {
+		var v struct {
+			Check uuid.UUID `json:"check"`
+			Run   uuid.UUID `json:"run_id"`
+		}
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			invalid(c, "неверная версия")
+			return
+		}
+		if !body(c, &v) {
+			return
+		}
+		reply(c, gin.H{"reviewed": true}, s.review(c.Request.Context(), botID(c), id, v.Check, v.Run, identity(c).UserID))
+	})
 	s.incidentRoutes(g, owner)
 	s.branchRoutes(g, owner)
 	s.guideRoutes(g, owner)

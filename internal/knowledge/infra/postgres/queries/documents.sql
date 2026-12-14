@@ -47,6 +47,10 @@ WITH eligible AS MATERIALIZED (
         (d.revision_state='active' AND NOT EXISTS (SELECT FROM support_policy_drafts rev WHERE rev.id=sqlc.narg(preview_document)::uuid AND rev.base_id=d.id))
         OR (d.revision_state='draft' AND d.id=sqlc.narg(preview_document)::uuid)
       ) AND d.status = 'ready' AND d.embed_model = sqlc.arg(embed_model)
+      AND team_document_visible(d.tenant_id,sqlc.narg(audience)::uuid,
+          CASE WHEN d.revision_state='draft' THEN (SELECT base_id FROM support_policy_drafts p WHERE p.id=d.id) ELSE d.id END)
+      AND (d.revision_state<>'draft' OR EXISTS (SELECT FROM support_policy_drafts p JOIN documents base ON base.id=p.base_id
+           WHERE p.id=d.id AND p.bot_id=sqlc.narg(audience)::uuid AND base.revision_state='active' AND base.tenant_id=d.tenant_id))
       AND CASE sqlc.arg(access)::text
           WHEN 'team' THEN d.telegram_bot_id IS NULL
           WHEN 'published' THEN d.telegram_bot_id IS NULL AND d.published
@@ -113,5 +117,5 @@ FROM chunks c
 JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
 CROSS JOIN query
 WHERE c.tenant_id = sqlc.arg(tenant_id) AND d.telegram_bot_id IS NULL AND d.published AND d.revision_state='active' AND d.status = 'ready'
-  AND c.tsv @@ query.terms
+  AND team_document_visible(d.tenant_id,sqlc.arg(audience)::uuid,d.id) AND c.tsv @@ query.terms
 ORDER BY ts_rank_cd(c.tsv, query.terms) DESC, c.id LIMIT 3;

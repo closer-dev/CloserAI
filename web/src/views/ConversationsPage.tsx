@@ -1,4 +1,5 @@
 "use client";
+import ReviewAnswer from "../components/ReviewAnswer";
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowLeft, Bot, CheckCheck, Headphones, Search, Send, UserRound } from "lucide-react";
@@ -303,6 +304,7 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
                   </p>}
                   <p className="message-text">{message.text}</p>
                   <Sources sources={message.sources} />
+ {message.sender==="bot"&&conv&&<ReviewAnswer bot={conv.bot_id} conversation={conv.id} message={message.id}/>}
                 </article>
               </Fragment>
             );

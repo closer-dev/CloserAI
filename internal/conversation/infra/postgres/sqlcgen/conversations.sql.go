@@ -310,7 +310,12 @@ func (q *Queries) ListInactiveConversations(ctx context.Context, lastMessageAt t
 }
 
 const listMessages = `-- name: ListMessages :many
-SELECT m.id, m.conversation_id, m.sender, m.user_id, m.text, m.tg_message_id, m.sources, m.created_at, m.attachment FROM messages m
+SELECT m.id,m.conversation_id,m.sender,m.user_id,m.text,m.tg_message_id,
+ (SELECT jsonb_agg(CASE WHEN d.id IS NULL THEN jsonb_build_object('title','Версия недоступна') ELSE src END ORDER BY ord)
+ FROM jsonb_array_elements(nullif(m.sources,'null'::jsonb)) WITH ORDINALITY x(src,ord)
+ LEFT JOIN documents d ON d.id=(src->>'document_id')::uuid AND d.tenant_id=c.tenant_id AND d.telegram_bot_id IS NULL
+ AND team_document_visible(c.tenant_id,c.bot_id,d.id))::jsonb AS sources,m.created_at,m.attachment
+ FROM messages m
 JOIN conversations c ON c.id = m.conversation_id
 WHERE c.tenant_id = $1 AND m.conversation_id = $2
   AND ($3::bigint = 0 OR m.id < $3)
@@ -324,7 +329,19 @@ type ListMessagesParams struct {
 	PageSize       int32
 }
 
-func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]Message, error) {
+type ListMessagesRow struct {
+	ID             int64
+	ConversationID uuid.UUID
+	Sender         string
+	UserID         uuid.NullUUID
+	Text           string
+	TgMessageID    pgtype.Int8
+	Sources        []byte
+	CreatedAt      time.Time
+	Attachment     bool
+}
+
+func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]ListMessagesRow, error) {
 	rows, err := q.db.Query(ctx, listMessages,
 		arg.TenantID,
 		arg.ConversationID,
@@ -335,9 +352,9 @@ func (q *Queries) ListMessages(ctx context.Context, arg ListMessagesParams) ([]M
 		return nil, err
 	}
 	defer rows.Close()
-	items := []Message{}
+	items := []ListMessagesRow{}
 	for rows.Next() {
-		var i Message
+		var i ListMessagesRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.ConversationID,

@@ -39,6 +39,7 @@ type ChatOptions struct {
 	// для вердиктов). Любое значение, которое json.Marshal превращает в
 	// JSON-схему: map[string]any, структура, json.RawMessage.
 	JSONSchema any
+	OnResponse func(requestID, model string)
 	OnUsage    func(kernel.TokenUsage)
 }
 

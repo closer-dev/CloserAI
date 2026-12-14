@@ -1,0 +1,26 @@
+{"id":"P01","question":"Когда в ЛК будет трек?","kind":"tracking"}
+{"id":"P02","question":"Где посмотреть номер для трекинга?","kind":"tracking"}
+{"id":"P03","question":"После оплаты сразу появится трек?","kind":"tracking"}
+{"id":"P04","question":"Этому заказу присвоен трэк‑номер?","kind":"tracking"}
+{"id":"P05","question":"Не адрес, нужен трек номер","kind":"tracking"}
+{"id":"P06","question":"Как найти НОМЕР ОТСЛЕЖИВАНИЯ?","kind":"tracking"}
+{"id":"P07","question":"Продлите хранение ещё на три дня","kind":"unknown"}
+{"id":"P08","question":"Можно продлить хранение заказа на выходные?","kind":"unknown"}
+{"id":"P09","question":"Есть доплата за точную минуту приезда?","kind":"unknown"}
+{"id":"P10","question":"Страховка заказа включена в цену?","kind":"unknown"}
+{"id":"P11","question":"14 дней на что? А пять?","kind":"returns","history":[{"role":"customer","text":"Какие сроки возврата?"}]}
+{"id":"P12","question":"Пять рабочих после выдачи или после приёмки?","kind":"returns"}
+{"id":"P13","question":"Возврат в течении 14 дней с какой даты?","kind":"returns"}
+{"id":"P14","question":"Нужна заявка или деньги сразу придут?","kind":"returns"}
+{"id":"P15","question":"Доставка на 4 999 ₽?","kind":"fee"}
+{"id":"P16","question":"Курьер на 5000 рублей бесплатно?","kind":"free"}
+{"id":"P17","question":"Доставка на сумму 5 001 ₽?","kind":"free"}
+{"id":"P18","question":"Самовывоз на сумму 4999 ₽ платный?","kind":"pickup"}
+{"id":"P19","question":"А если в субботу?","kind":"schedule","history":[{"role":"customer","text":"Когда работают курьеры?"}]}
+{"id":"P20","question":"Хочу поговорить с человеком","kind":"operator"}
+{"id":"P21","question":"Не нужен оператор, где трек?","kind":"tracking"}
+{"id":"P22","question":"Пусть ответит сотрудник","kind":"operator"}
+{"id":"P23","question":"Не позовите оператора, лучше подскажите номер отслеживания","kind":"tracking"}
+{"id":"P24","question":"Почему нужен оператор для продления?","kind":"unknown"}
+{"id":"P25","question":"Как оформить возврат?","kind":"info"}
+{"id":"P26","question":"Оформи возврат","kind":"action"}

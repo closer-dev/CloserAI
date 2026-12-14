@@ -26,6 +26,12 @@ type Bot struct {
 	CreatedAt        time.Time
 }
 
+type BotKnowledge struct {
+	BotID     uuid.UUID
+	TenantID  uuid.UUID
+	Documents []uuid.UUID
+}
+
 type Chunk struct {
 	ID         int64
 	TenantID   uuid.UUID
@@ -101,6 +107,39 @@ type Message struct {
 	Attachment     bool
 }
 
+type ModelAttempt struct {
+	ID           uuid.UUID
+	TenantID     uuid.NullUUID
+	BotID        uuid.NullUUID
+	Purpose      string
+	Operation    uuid.UUID
+	Provider     string
+	Model        string
+	RequestID    pgtype.Text
+	Started      time.Time
+	ElapsedMs    pgtype.Int8
+	State        string
+	InputTokens  pgtype.Int8
+	OutputTokens pgtype.Int8
+	TotalTokens  pgtype.Int8
+	Rate         []byte
+	Cost         pgtype.Numeric
+	Estimate     pgtype.Numeric
+	Excluded     pgtype.Text
+	KeySource    pgtype.Text
+}
+
+type ModelRate struct {
+	ID            uuid.UUID
+	Provider      string
+	Model         string
+	Effective     time.Time
+	Currency      string
+	InputMillion  pgtype.Numeric
+	OutputMillion pgtype.Numeric
+	MarkupBps     int32
+}
+
 type PendingReply struct {
 	QuotedAnswer   string
 	MessageID      int64
@@ -160,6 +199,15 @@ type SupportClaim struct {
 	ExpiresAt time.Time
 }
 
+type SupportControl struct {
+	ID        uuid.UUID
+	BotID     uuid.UUID
+	TopicID   uuid.NullUUID
+	MessageID pgtype.Int8
+	Question  string
+	Expected  string
+}
+
 type SupportDeskSetting struct {
 	BotID         uuid.UUID
 	RemindMinutes int32
@@ -174,6 +222,22 @@ type SupportDiagnosis struct {
 	History        []string
 }
 
+type SupportEpisode struct {
+	ID         uuid.UUID
+	BotID      uuid.UUID
+	QuestionID int64
+	AnswerID   pgtype.Int8
+	Topic      pgtype.Text
+	Reason     string
+	Series     bool
+	Unresolved bool
+	Opened     time.Time
+	Answered   *time.Time
+	Queued     *time.Time
+	Taken      *time.Time
+	Confirmed  *time.Time
+}
+
 type SupportGap struct {
 	ID        int64
 	BotID     uuid.UUID
@@ -181,6 +245,7 @@ type SupportGap struct {
 	Example   string
 	TopicID   uuid.NullUUID
 	CreatedAt time.Time
+	Excluded  bool
 }
 
 type SupportGapTopic struct {
@@ -190,6 +255,10 @@ type SupportGapTopic struct {
 	Embedding      pgvector.Vector
 	DocumentID     uuid.NullUUID
 	ApprovedAnswer pgtype.Text
+	Proposed       pgtype.Text
+	Dismissed      pgtype.Text
+	FixedAt        *time.Time
+	Responsible    uuid.NullUUID
 }
 
 type SupportGuide struct {
@@ -207,6 +276,7 @@ type SupportHandoff struct {
 	DueAt          time.Time
 	Question       string
 	Note           string
+	EpisodeID      uuid.NullUUID
 }
 
 type SupportIncident struct {
@@ -264,12 +334,37 @@ type SupportPolicyCheck struct {
 	AfterAnswer  []byte
 	State        string
 	UpdatedAt    time.Time
+	Expectation  []byte
+	Snapshot     pgtype.Text
+	RunID        uuid.UUID
+	ReviewedBy   uuid.NullUUID
+	ReviewedAt   *time.Time
 }
 
 type SupportPolicyDraft struct {
 	ID     uuid.UUID
 	BaseID uuid.UUID
 	BotID  uuid.UUID
+}
+
+type SupportRecheck struct {
+	ID         uuid.UUID
+	ControlID  uuid.UUID
+	Answer     []byte
+	Passed     bool
+	CreatedAt  time.Time
+	Expected   pgtype.Text
+	ReviewedBy uuid.NullUUID
+	ReviewedAt *time.Time
+}
+
+type SupportReview struct {
+	MessageID  int64
+	Author     uuid.UUID
+	Category   string
+	Note       string
+	Suggestion string
+	CreatedAt  time.Time
 }
 
 type SupportSlot struct {

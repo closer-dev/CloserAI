@@ -249,11 +249,16 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	// telegram и conversation зависят друг от друга (входящие ↔ отправка),
 	// поэтому telegram получает ссылку на сервис диалогов, который
 	// появится строкой ниже.
+	vendor := "ollama"
+	if cfg.LLMChatAPIURL != "" {
+		vendor = "chatapi"
+	}
+	model := llm.Journal{Provider: p.LLM, Pool: pool, Vendor: vendor, Model: cfg.LLMChatModel}
 	knowledgeMod := knowledge.New(pool, p.Jobs, p.LLM, cfg.LLMEmbedModel, knowledgedomain.ChunkOptions{
 		MaxRunes: cfg.RAGChunkRunes, OverlapRunes: cfg.RAGChunkOverlapRunes,
 	})
-	ragService := rag.New(knowledgeMod, p.LLM, cfg.RAGContextTokens)
-	features := &telegramFeatures{speech: support.Transcriber{Endpoint: cfg.SpeechURL, Key: cfg.SpeechKey, Model: cfg.SpeechModel}, knowledge: knowledgeMod, rag: ragService, bots: botMod.Service}
+	ragService := rag.New(knowledgeMod, model, cfg.RAGContextTokens)
+	features := &telegramFeatures{journal: model, speech: support.Transcriber{Endpoint: cfg.SpeechURL, Key: cfg.SpeechKey, Model: cfg.SpeechModel}, knowledge: knowledgeMod, rag: ragService, bots: botMod.Service}
 	var convSvc *convapp.Service
 	tgMod, err := telegram.New(telegram.Deps{
 		Bots:   botDirectory{bots: botMod.Service},
@@ -269,7 +274,9 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		return nil, nil, err
 	}
 	features.telegram = tgMod.Service
-	supportMod := support.New(pool, p.Jobs, sender{tg: tgMod.Service}, p.LLM)
+	supportMod := support.New(pool, p.Jobs, sender{tg: tgMod.Service}, model)
+	supportMod.Vendor, supportMod.Model = vendor, cfg.LLMChatModel
+	supportMod.Profile = fmt.Sprint(vendor, "/", cfg.LLMChatModel, "/", cfg.LLMEmbedModel, "/", rag.PromptVersion, "/", cfg.RAGContextTokens)
 	features.support = supportMod
 	supportMod.UploadPolicy = func(ctx context.Context, t uuid.UUID, title, name string, data []byte) (uuid.UUID, error) {
 		doc, err := knowledgeMod.Upload(ctx, t, title, name, data)
@@ -280,14 +287,17 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		if err != nil {
 			return support.PolicyAnswer{}, err
 		}
-		r, err := ragService.Answer(ctx, rag.Request{TenantID: tenant, Scope: kernel.KnowledgeScope{PreviewDocument: doc}, SystemPrompt: b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold), Question: question})
+		r, err := ragService.Answer(ctx, rag.Request{TenantID: tenant, Scope: kernel.KnowledgeScope{Audience: bot, PreviewDocument: doc}, SystemPrompt: b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold), Question: question})
 		if err != nil {
 			return support.PolicyAnswer{}, err
 		}
 		if r.FailureStage != "" {
 			return support.PolicyAnswer{}, errors.New("модель временно недоступна")
 		}
-		a := support.PolicyAnswer{Text: r.Text, Handoff: r.Handoff}
+		a := support.PolicyAnswer{Text: r.Text, Handoff: r.Handoff, Usage: r.Usage, Reason: r.Detail, Sources: r.Cited}
+		if a.Reason == "" {
+			a.Reason = r.Reason
+		}
 		for _, src := range r.Sources {
 			a.Documents = append(a.Documents, src.DocumentID)
 		}

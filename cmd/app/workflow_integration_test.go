@@ -207,6 +207,12 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 			return vectors, nil
 		},
 		ChatFunc: func(generation context.Context, input []llm.Message, opts llm.ChatOptions) (string, error) {
+			if opts.OnUsage != nil {
+				opts.OnUsage(kernel.TokenUsage{Prompt: 1000, Completion: 200, Total: 1200})
+			}
+			if text, ok := demoCost(input[1].Content); ok {
+				return text, nil
+			}
 			if len(input) == 2 && strings.HasPrefix(input[0].Content, "Translate only") {
 				var p struct{ Target, Text string }
 				_ = json.Unmarshal([]byte(input[1].Content), &p)
@@ -228,8 +234,12 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 				return "", generation.Err()
 			}
 			for _, item := range input {
-				if strings.Contains(item.Content, "доставки три дня") {
-					return "Доставка занимает три дня. [1]", nil
+				var excerpts struct{ Sources []struct{ Text string } }
+				_ = json.Unmarshal([]byte(item.Content), &excerpts)
+				for i, src := range excerpts.Sources {
+					if strings.Contains(src.Text, "доставки три дня") {
+						return fmt.Sprintf("Доставка занимает три дня. [%d]", i+1), nil
+					}
 				}
 				var query struct{ Question string }
 				_ = json.Unmarshal([]byte(item.Content), &query)
@@ -472,6 +482,7 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 	verify("branch context incident subscriptions and guided diagnostics", suite.guides)
 	verify("voice corrections and bidirectional translation", func() { suite.languages(func(value string) { spoken.Store(value) }, speechCalls.Load, deliverJSON) })
 	verify("policy isolation automatic boundary checks and promotion", func() { suite.policy(ready) })
+	verify("pilot desk and cost", func() { suite.pilot(router, cfg.JWTSecret, upload) })
 	t.Run("return request through Telegram and the operator desk", func(t *testing.T) {
 		update := int64(200)
 		ask := func(chat int64, text string) string {
@@ -546,7 +557,6 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 			return err == nil && forms == 1 && notes == 1 && inputs == 2
 		}, 10*time.Second, 50*time.Millisecond)
 	})
-
 }
 
 func nextTelegramEvent[T any](t *testing.T, events <-chan T) T {

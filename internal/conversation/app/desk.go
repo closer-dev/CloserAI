@@ -46,7 +46,7 @@ func (s *Service) Take(ctx context.Context, actor kernel.Identity, id uuid.UUID)
 			return domain.ErrConflict
 		}
 		user := uuid.NullUUID{UUID: actor.UserID, Valid: true}
-		return s.recordStatus(ctx, conv, kernel.StatusOperator, user, s.now(), "Специалист взял диалог.")
+		return s.recordStatus(ctx, conv, kernel.StatusOperator, user, s.now(), "Специалист взял диалог.", uuid.Nil)
 	})
 }
 
@@ -130,6 +130,25 @@ func (s *Service) SendOperator(ctx context.Context, actor kernel.Identity, id uu
 	if text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 16000 {
 		return nil, domain.ErrInvalidText
 	}
+	// Translation can involve a remote provider. Authorize before the call,
+	// then re-check ownership and status under the send lock.
+	out := text
+	if s.support != nil {
+		conv, err := s.repo.GetConversation(ctx, actor.TenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if conv.Status != kernel.StatusOperator {
+			return nil, domain.ErrConflict
+		}
+		if !mayManage(conv, actor) {
+			return nil, domain.ErrForbidden
+		}
+		out, err = s.support.Outgoing(ctx, supportChat(conv), text)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %v", domain.ErrTranslation, err)
+		}
+	}
 	var messages []domain.Message
 	var deliveryErr error
 	sent := 0
@@ -143,13 +162,6 @@ func (s *Service) SendOperator(ctx context.Context, actor kernel.Identity, id uu
 		}
 		if !mayManage(conv, actor) {
 			return domain.ErrForbidden
-		}
-		out := text
-		if s.support != nil {
-			out, err = s.support.Outgoing(ctx, supportChat(conv), text)
-			if err != nil {
-				return fmt.Errorf("%w: %v", domain.ErrTranslation, err)
-			}
 		}
 		messages, deliveryErr = s.deliver(ctx, conv, kernel.SenderOperator,
 			uuid.NullUUID{UUID: actor.UserID, Valid: true}, out, nil, channel.Presentation{}, &sent)
@@ -177,6 +189,10 @@ func mayManage(conv domain.Conversation, actor kernel.Identity) bool {
 }
 
 func (s *Service) changeStatus(ctx context.Context, conv domain.Conversation, next kernel.ConversationStatus, actor uuid.NullUUID, text string) error {
+	return s.changeEpisodeStatus(ctx, conv, next, actor, text, uuid.Nil)
+}
+
+func (s *Service) changeEpisodeStatus(ctx context.Context, conv domain.Conversation, next kernel.ConversationStatus, actor uuid.NullUUID, text string, episode uuid.UUID) error {
 	now := s.now()
 	changed, err := s.repo.SetStatus(ctx, conv, next, now)
 	if err != nil {
@@ -185,12 +201,14 @@ func (s *Service) changeStatus(ctx context.Context, conv domain.Conversation, ne
 	if !changed {
 		return domain.ErrConflict
 	}
-	return s.recordStatus(ctx, conv, next, actor, now, text)
+	return s.recordStatus(ctx, conv, next, actor, now, text, episode)
 }
 
-func (s *Service) recordStatus(ctx context.Context, conv domain.Conversation, next kernel.ConversationStatus, actor uuid.NullUUID, now time.Time, text string) error {
+func (s *Service) recordStatus(ctx context.Context, conv domain.Conversation, next kernel.ConversationStatus, actor uuid.NullUUID, now time.Time, text string, episode uuid.UUID) error {
 	if s.support != nil {
-		if err := s.support.Status(ctx, supportChat(conv), next, text); err != nil {
+		chat := supportChat(conv)
+		chat.EpisodeID = episode
+		if err := s.support.Status(ctx, chat, next, text); err != nil {
 			return err
 		}
 	}

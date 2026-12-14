@@ -15,6 +15,7 @@ import (
 	"closerai/internal/kernel/channel"
 	"closerai/internal/knowledge"
 	knowledgedomain "closerai/internal/knowledge/domain"
+	"closerai/internal/platform/llm"
 	"closerai/internal/rag"
 	ragdomain "closerai/internal/rag/domain"
 	"closerai/internal/support"
@@ -26,6 +27,7 @@ import (
 type telegramFeatures struct {
 	support   *support.Service
 	speech    support.Transcriber
+	journal   llm.Journal
 	knowledge *knowledge.Service
 	rag       rag.Service
 	bots      *botapp.Service
@@ -34,8 +36,8 @@ type telegramFeatures struct {
 
 var _ tgapp.InlineSearch = (*telegramFeatures)(nil)
 
-func (f *telegramFeatures) Articles(ctx context.Context, tenant uuid.UUID, question string) ([]tgdomain.InlineArticle, error) {
-	snippets, err := f.knowledge.PublishedSnippets(ctx, tenant, rag.LexicalQuery(question))
+func (f *telegramFeatures) Articles(ctx context.Context, tenant, bot uuid.UUID, question string) ([]tgdomain.InlineArticle, error) {
+	snippets, err := f.knowledge.PublishedSnippets(ctx, tenant, bot, rag.LexicalQuery(question))
 	if err != nil {
 		return nil, err
 	}
@@ -62,20 +64,20 @@ func (f *telegramFeatures) group(ctx context.Context, msg tgdomain.Inbound) erro
 			return err
 		}
 		request := rag.Request{
-			TenantID: msg.TenantID, Scope: kernel.KnowledgeScope{PublishedOnly: true},
+			TenantID: msg.TenantID, Scope: kernel.KnowledgeScope{PublishedOnly: true, Audience: msg.BotID},
 			Threshold: float64(bot.Settings.HandoffThreshold), Question: shorten(msg.Message.Text, 1500),
 		}
 		if msg.Message.ReplyText != "" {
 			request.History = []rag.Turn{{Role: "assistant", Text: msg.Message.ReplyText}}
 		}
 		answerCtx, cancel := context.WithTimeout(ctx, 35*time.Second)
-		answer, err := f.rag.Answer(answerCtx, request)
+		answer, err := f.rag.Answer(llm.WithOperation(answerCtx, msg.TenantID, msg.BotID, llm.Group, []int64{msg.Message.ChatID, msg.Message.ID}), request)
 		cancel()
 		switch {
 		case err == nil && !answer.Handoff:
 			text = "💬 CloserAI · Ответ\n\n" + shorten(answer.Text, 2700) + answerSources(answer.Sources)
 		case errors.Is(err, context.DeadlineExceeded) || answer.Reason == "model_unavailable":
-			articles, searchErr := f.Articles(ctx, msg.TenantID, msg.Message.Text)
+			articles, searchErr := f.Articles(ctx, msg.TenantID, msg.BotID, msg.Message.Text)
 			if searchErr != nil {
 				return searchErr
 			}
@@ -120,7 +122,7 @@ func (f *telegramFeatures) personal(ctx context.Context, msg tgdomain.Inbound, a
 	case "forget":
 		text, err = f.forget(ctx, owner, argument)
 	case "doc":
-		text, err = f.askDocument(ctx, owner, argument)
+		text, err = f.askDocument(llm.WithOperation(ctx, msg.TenantID, msg.BotID, llm.Personal, []int64{m.ChatID, m.ID}), owner, argument)
 	case "share":
 		text = "↗️ CloserAI в других чатах\n\n• Быстрый ответ — введите @" + msg.BotUsername + " и вопрос, затем выберите карточку.\n• В группе — добавьте бота и отправьте /ask@" + msg.BotUsername + " с вопросом.\n• Можно также отправить сообщение с упоминанием бота, чтобы он ответил гостем."
 		if link := botLink(msg.BotUsername); link != "" {

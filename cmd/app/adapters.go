@@ -17,6 +17,7 @@ import (
 	convdomain "closerai/internal/conversation/domain"
 	"closerai/internal/kernel"
 	"closerai/internal/kernel/channel"
+	"closerai/internal/platform/llm"
 	"closerai/internal/rag"
 	"closerai/internal/support"
 	tgapp "closerai/internal/telegram/app"
@@ -103,7 +104,9 @@ func (i inbox) Deliver(ctx context.Context, m tgdomain.Inbound) error {
 				if err != nil {
 					return "", err
 				}
-				return i.features.speech.Transcribe(ctx, audio)
+				speech := i.features.speech
+				op := llm.WithOperation(ctx, m.TenantID, m.BotID, llm.Speech, []int64{m.Message.ChatID, m.Message.ID})
+				return i.features.journal.ObserveSpeech(op, speech.Model, func() (string, error) { return speech.Transcribe(ctx, audio) })
 			})
 			if errors.Is(err, support.ErrSpeechInProgress) {
 				return err
@@ -167,15 +170,15 @@ func (a ragAnswers) Answer(ctx context.Context, req convapp.AnswerRequest) (conv
 	if err != nil {
 		return convapp.Answer{}, err
 	}
-	result, err := a.service.Answer(ctx, request)
-	return convapp.Answer{Text: result.Text, Sources: result.Sources, Handoff: result.Handoff, Reason: result.Reason}, err
+	result, err := a.service.Answer(llm.WithOperation(ctx, req.TenantID, req.BotID, llm.Chat, req.MessageIDs), request)
+	return convapp.Answer{Text: result.Text, Sources: result.Sources, Handoff: result.Handoff, Reason: result.Reason, Detail: result.Detail}, err
 }
 func (a ragAnswers) AnswerSeries(ctx context.Context, req convapp.AnswerRequest, texts []string) ([]kernel.ReplyPart, error) {
 	request, err := a.request(ctx, req)
 	if err != nil {
 		return nil, err
 	}
-	return a.service.AnswerSeries(ctx, request, texts)
+	return a.service.AnswerSeries(llm.WithOperation(ctx, req.TenantID, req.BotID, llm.Series, req.MessageIDs), request, texts)
 }
 func (a ragAnswers) request(ctx context.Context, req convapp.AnswerRequest) (rag.Request, error) {
 	b, err := a.bots.Get(ctx, req.TenantID, req.BotID)
@@ -190,7 +193,7 @@ func (a ragAnswers) request(ctx context.Context, req convapp.AnswerRequest) (rag
 		history = append(history, rag.Turn{Role: string(message.Sender), Text: message.Text})
 	}
 	return rag.Request{
-		TenantID: req.TenantID, SystemPrompt: b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold),
+		TenantID: req.TenantID, Scope: kernel.KnowledgeScope{Audience: req.BotID}, SystemPrompt: b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold),
 		Question: req.Question, History: history, Quotes: req.Quotes,
 	}, nil
 }

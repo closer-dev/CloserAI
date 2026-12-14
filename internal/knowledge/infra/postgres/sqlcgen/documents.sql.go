@@ -200,7 +200,7 @@ func (q *Queries) FailIndexing(ctx context.Context, arg FailIndexingParams) erro
 }
 
 const findPublishedSnippets = `-- name: FindPublishedSnippets :many
-WITH query AS (SELECT websearch_to_tsquery('russian', $2::text) AS terms)
+WITH query AS (SELECT websearch_to_tsquery('russian', $3::text) AS terms)
 SELECT c.id, d.title,
        ts_headline('russian', c.content, query.terms,
            'StartSel=[[, StopSel=]], MaxFragments=2, MinWords=18, MaxWords=42')::text AS excerpt
@@ -208,12 +208,13 @@ FROM chunks c
 JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
 CROSS JOIN query
 WHERE c.tenant_id = $1 AND d.telegram_bot_id IS NULL AND d.published AND d.revision_state='active' AND d.status = 'ready'
-  AND c.tsv @@ query.terms
+  AND team_document_visible(d.tenant_id,$2::uuid,d.id) AND c.tsv @@ query.terms
 ORDER BY ts_rank_cd(c.tsv, query.terms) DESC, c.id LIMIT 3
 `
 
 type FindPublishedSnippetsParams struct {
 	TenantID uuid.UUID
+	Audience uuid.UUID
 	Question string
 }
 
@@ -224,7 +225,7 @@ type FindPublishedSnippetsRow struct {
 }
 
 func (q *Queries) FindPublishedSnippets(ctx context.Context, arg FindPublishedSnippetsParams) ([]FindPublishedSnippetsRow, error) {
-	rows, err := q.db.Query(ctx, findPublishedSnippets, arg.TenantID, arg.Question)
+	rows, err := q.db.Query(ctx, findPublishedSnippets, arg.TenantID, arg.Audience, arg.Question)
 	if err != nil {
 		return nil, err
 	}
@@ -439,20 +440,24 @@ WITH eligible AS MATERIALIZED (
         (d.revision_state='active' AND NOT EXISTS (SELECT FROM support_policy_drafts rev WHERE rev.id=$3::uuid AND rev.base_id=d.id))
         OR (d.revision_state='draft' AND d.id=$3::uuid)
       ) AND d.status = 'ready' AND d.embed_model = $4
-      AND CASE $5::text
+      AND team_document_visible(d.tenant_id,$5::uuid,
+          CASE WHEN d.revision_state='draft' THEN (SELECT base_id FROM support_policy_drafts p WHERE p.id=d.id) ELSE d.id END)
+      AND (d.revision_state<>'draft' OR EXISTS (SELECT FROM support_policy_drafts p JOIN documents base ON base.id=p.base_id
+           WHERE p.id=d.id AND p.bot_id=$5::uuid AND base.revision_state='active' AND base.tenant_id=d.tenant_id))
+      AND CASE $6::text
           WHEN 'team' THEN d.telegram_bot_id IS NULL
           WHEN 'published' THEN d.telegram_bot_id IS NULL AND d.published
-          WHEN 'personal' THEN d.telegram_bot_id = $6::uuid
-                               AND d.telegram_user_id = $7::bigint
+          WHEN 'personal' THEN d.telegram_bot_id = $7::uuid
+                               AND d.telegram_user_id = $8::bigint
           ELSE FALSE
       END
 ), vector_top AS (
     SELECT id, row_number() OVER (ORDER BY similarity DESC, id) AS position
     FROM eligible ORDER BY similarity DESC, id LIMIT 5
 ), keyword_top AS (
-    SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $8)) DESC, id) AS position
-    FROM eligible WHERE tsv @@ websearch_to_tsquery('russian', $8)
-    ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $8)) DESC, id LIMIT 5
+    SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $9)) DESC, id) AS position
+    FROM eligible WHERE tsv @@ websearch_to_tsquery('russian', $9)
+    ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $9)) DESC, id LIMIT 5
 ), contributions AS (
     SELECT id, 1.0/(60+position) AS score FROM vector_top
     UNION ALL SELECT id, 1.0/(60+position) AS score FROM keyword_top
@@ -469,6 +474,7 @@ type SearchChunksParams struct {
 	TenantID        uuid.UUID
 	PreviewDocument uuid.NullUUID
 	EmbedModel      string
+	Audience        uuid.NullUUID
 	Access          string
 	BotID           uuid.NullUUID
 	UserID          int64
@@ -492,6 +498,7 @@ func (q *Queries) SearchChunks(ctx context.Context, arg SearchChunksParams) ([]S
 		arg.TenantID,
 		arg.PreviewDocument,
 		arg.EmbedModel,
+		arg.Audience,
 		arg.Access,
 		arg.BotID,
 		arg.UserID,

@@ -146,6 +146,10 @@ func (f *supportFixture) desk() {
 	require.Contains(t, f.receive(81), "Вопросы без ответа")
 	f.api(f.owner, "DELETE", "/staff/access", "", 200)
 	answer := `{"answer":"Продление хранения на неделю согласуется с пунктом выдачи."}`
+	f.api(f.owner, "POST", "/gaps/"+id+"/edit", strings.Replace(answer, "answer", "proposed", 1), 200)
+	var drafts int
+	require.NoError(t, f.pool.QueryRow(context.Background(), "SELECT count(*) FROM documents WHERE tenant_id=$1 AND filename='approved-faq.md'", f.owner.TenantID).Scan(&drafts))
+	require.Zero(t, drafts)
 	first := f.api(f.owner, "POST", "/gaps/"+id+"/approve", answer, 200)
 	require.JSONEq(t, first, f.api(f.owner, "POST", "/gaps/"+id+"/approve", answer, 200))
 	require.NotContains(t, f.api(f.other, "GET", "/gaps", "", 404), id)
@@ -153,6 +157,8 @@ func (f *supportFixture) desk() {
 		Document uuid.UUID `json:"document_id"`
 	}
 	require.NoError(t, json.Unmarshal([]byte(first), &approved))
+	require.NoError(t, f.pool.QueryRow(context.Background(), "SELECT count(*) FROM documents WHERE tenant_id=$1 AND filename='approved-faq.md'", f.owner.TenantID).Scan(&drafts))
+	require.Equal(t, 1, drafts)
 	require.Eventually(t, func() bool {
 		var ready bool
 		return f.pool.QueryRow(context.Background(), "SELECT status='ready' FROM documents WHERE id=$1", approved.Document).Scan(&ready) == nil && ready
@@ -202,11 +208,15 @@ func (f *supportFixture) policy(base uuid.UUID) {
 	}, 15*time.Second, time.Second/10)
 	f.api(f.owner, "POST", path+"/check", `{"cases":[{"question":"Сколько дней занимает доставка?","expected":"несуществующий срок"}]}`, 200)
 	f.api(f.owner, "POST", path+"/publish", "", 409)
+	require.Eventually(t, func() bool { return strings.Contains(f.api(f.owner, "GET", path, "", 200), `"verdict":"error"`) }, 10*time.Second, 100*time.Millisecond)
 	test := `{"cases":[{"question":"Сколько дней занимает доставка?","expected":"три дня"}]}`
 	f.api(f.owner, "POST", path+"/check", test, 200)
 	var report struct {
 		Cases []struct {
 			Question string `json:"question"`
+			ID       string `json:"id"`
+			Run      string `json:"run_id"`
+			Verdict  string `json:"verdict"`
 			Before   struct {
 				Text      string
 				Documents []uuid.UUID
@@ -249,6 +259,14 @@ func (f *supportFixture) policy(base uuid.UUID) {
 	require.NotContains(t, row.Before.Documents, v.ID)
 	require.NotContains(t, row.After.Documents, base)
 	require.Contains(t, f.ask(82, "Сколько дней занимает доставка?"), "два дня")
+	f.api(f.owner, "POST", path+"/publish", "", 409)
+	for _, item := range report.Cases {
+		t.Logf("check %s %s %s", item.Question, item.Verdict, item.After.Text)
+		if item.Verdict == "manual" {
+			f.api(f.owner, "POST", path+"/review", `{"check":"`+item.ID+`","run_id":"`+item.Run+`"}`, 200)
+		}
+	}
+	f.api(f.owner, "POST", path+"/publish", "", 200)
 	f.api(f.owner, "POST", path+"/publish", "", 200)
 	require.Contains(t, f.ask(83, "Сколько дней занимает доставка?"), "три дня")
 }
@@ -306,6 +324,9 @@ func (f *supportFixture) languages(speak func(string), speechCalls func() int64,
 	require.Contains(t, f.ask(92, "/voice_ok"), "личную ссылку")
 	require.Contains(t, voice(92, 181), "3 минут")
 	require.EqualValues(t, 2, speechCalls())
+	var observed int
+	require.NoError(t, f.pool.QueryRow(context.Background(), "SELECT count(*) FROM model_attempts WHERE bot_id=$1 AND purpose='speech' AND excluded='unpriced_speech' AND cost IS NULL AND estimate IS NULL", f.bot).Scan(&observed))
+	require.Equal(t, 2, observed)
 	require.Contains(t, f.ask(93, "/language hy"), "армянский")
 	require.Contains(t, f.ask(93, "/operator"), "специалиста")
 	// In operator mode the customer's original goes to the desk silently.

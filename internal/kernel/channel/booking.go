@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-var actionLabels = map[string]string{"/book": "Забронировать", "/decline": "Пропустить окно", "/unbook": "Отменить запись", "/watch": "Сообщить, когда исправят", "/unwatch": "Отписаться"}
+var actionLabels = map[string]string{"/helped": "Помогло", "/need_staff": "Нужен человек", "/book": "Забронировать", "/decline": "Пропустить окно", "/unbook": "Отменить запись", "/watch": "Сообщить, когда исправят", "/unwatch": "Отписаться"}
 
 func SupportCallback(data string) (command, label string, ok bool) {
 	cmd, ok := strings.CutPrefix(data, "cw:")

@@ -2,8 +2,7 @@ package kernel
 
 import "github.com/google/uuid"
 
-// Source is a snapshot of a retrieved excerpt. It stays readable if the
-// original document is removed after the message was sent.
+// Source is a versioned excerpt. Read paths redact inaccessible revisions.
 type Source struct {
 	ChunkID    int64     `json:"chunk_id"`
 	DocumentID uuid.UUID `json:"document_id"`

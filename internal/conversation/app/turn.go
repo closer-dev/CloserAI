@@ -121,7 +121,7 @@ func (s *Service) replyTurn(ctx context.Context, conv domain.Conversation) error
 func (s *Service) generateTurn(ctx context.Context, conv domain.Conversation, messages []domain.Message, first int64) ([]kernel.ReplyPart, error) {
 	if len(messages) == 1 {
 		a, err := s.answerQuestion(ctx, conv, messages[0])
-		return []kernel.ReplyPart{{Messages: []int{1}, Text: a.Text, Sources: a.Sources, Handoff: a.Handoff, Reason: a.Reason}}, err
+		return []kernel.ReplyPart{{Messages: []int{1}, Text: a.Text, Sources: a.Sources, Handoff: a.Handoff, Reason: a.Reason, Detail: a.Detail}}, err
 	}
 	history, err := s.repo.ListMessages(ctx, conv.TenantID, conv.ID, first, 8)
 	if err != nil {
@@ -129,13 +129,15 @@ func (s *Service) generateTurn(ctx context.Context, conv domain.Conversation, me
 	}
 	stop := s.typingWhile(ctx, conv)
 	defer stop()
+	var messageIDs []int64
 	questions := make([]string, len(messages))
 	quotes := make([]string, len(messages))
 	for i, m := range messages {
+		messageIDs = append(messageIDs, m.ID)
 		quotes[i] = m.QuotedAnswer
 		questions[i] = s.expandQuestion(m.Text)
 	}
-	return s.answers.AnswerSeries(ctx, AnswerRequest{TenantID: conv.TenantID, BotID: conv.BotID, ConversationID: conv.ID, History: history, Quotes: quotes}, questions)
+	return s.answers.AnswerSeries(ctx, AnswerRequest{TenantID: conv.TenantID, BotID: conv.BotID, ConversationID: conv.ID, History: history, Quotes: quotes, MessageIDs: messageIDs}, questions)
 }
 
 func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapshot, ordered []domain.Message, parts []kernel.ReplyPart) error {
@@ -164,7 +166,9 @@ func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapsh
 			for _, number := range part.Messages {
 				ids = append(ids, ordered[number-1].ID)
 			}
-			handoff := part.Handoff && len(parts) == 1 && len(pending) == len(snapshot)
+			handoff := part.Handoff && len(parts) == 1 && (len(pending) == len(snapshot) || part.Reason == "operator_requested")
+			episode := uuid.New()
+
 			style := channel.Presentation{}
 			text := part.Text
 			if handoff {
@@ -172,6 +176,13 @@ func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapsh
 				style = s.keyboard(kernel.StatusWaitingOperator, false)
 			} else if part.Handoff {
 				text = "По этому вопросу в базе пока нет точного ответа. Можно позвать специалиста командой /operator."
+			}
+			if !current.Demo && s.support != nil && !handoff {
+				buttons := []string{"/need_staff " + episode.String()}
+				if !part.Handoff {
+					buttons = append([]string{"/helped " + episode.String()}, buttons...)
+				}
+				style = channel.SupportButtons([][]string{buttons})
 			}
 			style.ReplyTo = ordered[part.Messages[0]-1].TgMessageID
 			delivered, err := s.deliver(ctx, current, kernel.SenderBot, uuid.NullUUID{}, text, part.Sources, style, &sent)
@@ -191,7 +202,16 @@ func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapsh
 			if sendErr != nil {
 				return nil
 			}
-			if handoff {
+			if s.support != nil && !current.Demo && len(delivered) > 0 {
+				reason := part.Detail
+				if reason == "" {
+					reason = part.Reason
+				}
+				if err := s.support.Episode(ctx, supportChat(current), kernel.Episode{ID: episode, Question: ids[0], Answer: delivered[0].ID, Reason: reason, Series: len(ordered) > 1, Unresolved: part.Handoff, Queued: handoff}); err != nil {
+					return err
+				}
+			}
+			if part.Handoff {
 				if s.support != nil {
 					for _, n := range part.Messages {
 						m := ordered[n-1]
@@ -200,7 +220,10 @@ func (s *Service) sendTurn(ctx context.Context, conv domain.Conversation, snapsh
 						}
 					}
 				}
-				return s.changeStatus(ctx, current, kernel.StatusWaitingOperator, uuid.NullUUID{}, "Диалог передан специалисту.")
+				if !handoff {
+					continue
+				}
+				return s.changeEpisodeStatus(ctx, current, kernel.StatusWaitingOperator, uuid.NullUUID{}, "Диалог передан специалисту.", episode)
 			}
 		}
 		return nil

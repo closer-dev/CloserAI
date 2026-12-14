@@ -16,14 +16,23 @@ import (
 
 func (s *Service) Status(ctx context.Context, c kernel.SupportChat, next kernel.ConversationStatus, note string) error {
 	q := s.q(ctx)
+	if next == kernel.StatusOperator {
+		// A customer may request help on an earlier answer. Attribute the wait
+		// only to the actual handoff, never to an unrelated last message.
+		if _, err := q.Exec(ctx, `UPDATE support_episodes e SET taken=coalesce(taken,clock_timestamp())
+ FROM support_handoffs h WHERE h.conversation_id=$1 AND e.bot_id=$2 AND h.episode_id=e.id`, c.ConversationID, c.BotID); err != nil {
+			return err
+		}
+	}
 	if next != kernel.StatusWaitingOperator {
 		_, err := q.Exec(ctx, "DELETE FROM support_handoffs WHERE conversation_id=$1", c.ConversationID)
 		return err
 	}
-	_, err := q.Exec(ctx, `INSERT INTO support_handoffs(conversation_id,due_at,question,note)
+	_, err := q.Exec(ctx, `INSERT INTO support_handoffs(conversation_id,due_at,question,note,episode_id)
 	SELECT $1,clock_timestamp()+make_interval(mins=>coalesce((SELECT remind_minutes FROM support_desk_settings WHERE bot_id=$2),10)),
-	coalesce((SELECT left(text,900) FROM messages WHERE conversation_id=$1 AND sender='customer' AND left(text,1)<>'/' ORDER BY id DESC LIMIT 1),'Клиент запросил специалиста'),$3
-	ON CONFLICT(conversation_id) DO NOTHING`, c.ConversationID, c.BotID, note)
+	coalesce((SELECT left(m.text,900) FROM messages m JOIN support_episodes e ON m.id=e.question_id WHERE e.id=$4 AND m.conversation_id=$1 AND e.bot_id=$2),
+ (SELECT left(text,900) FROM messages WHERE conversation_id=$1 AND sender='customer' AND left(text,1)<>'/' ORDER BY id DESC LIMIT 1),'Клиент запросил специалиста'),$3,nullif($4::uuid,'00000000-0000-0000-0000-000000000000')
+	ON CONFLICT(conversation_id) DO NOTHING`, c.ConversationID, c.BotID, note, c.EpisodeID)
 	return err
 }
 func (s *Service) remind(ctx context.Context) error {
@@ -72,16 +81,12 @@ func (s *Service) Gap(ctx context.Context, c kernel.SupportChat, msg int64, ques
 	if reason != "no_relevant_context" {
 		return nil
 	}
-	example := privateDetails.ReplaceAllString(question, "[…]")
+
 	var names []string
 	if err := s.q(ctx).QueryRow(ctx, "SELECT ARRAY[first_name,last_name,username] FROM customers WHERE tenant_id=$1 AND id=$2", c.TenantID, c.CustomerID).Scan(&names); err != nil {
 		return err
 	}
-	for _, name := range names {
-		if len([]rune(strings.TrimSpace(name))) >= 3 {
-			example = regexp.MustCompile("(?i)"+regexp.QuoteMeta(name)).ReplaceAllString(example, "[…]")
-		}
-	}
+	example := mask(question, names)
 	var id int64
 	err := s.q(ctx).QueryRow(ctx, `INSERT INTO support_gaps(bot_id,message_id,example) VALUES($1,$2,left($3,400)) ON CONFLICT(message_id) DO NOTHING RETURNING id`, c.BotID, msg, example).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -159,4 +164,22 @@ func (s *Service) digest(ctx context.Context) error {
 		}
 		return nil
 	})
+}
+
+var amountWithCurrency = regexp.MustCompile(`(?i)^[0-9]{1,6}(?:[ \x{00a0}][0-9]{3})?[ \x{00a0}]*(?:₽|руб(?:лей|ля|ль)?)$`)
+var redactPattern = regexp.MustCompile(`(?i)[0-9]{1,6}(?:[ \x{00a0}][0-9]{3})?[ \x{00a0}]*(?:₽|руб(?:лей|ля|ль)?)|` + privateDetails.String())
+
+func mask(question string, names []string) string {
+	example := redactPattern.ReplaceAllStringFunc(question, func(v string) string {
+		if amountWithCurrency.MatchString(v) {
+			return v
+		}
+		return "[…]"
+	})
+	for _, name := range names {
+		if len([]rune(strings.TrimSpace(name))) >= 3 {
+			example = regexp.MustCompile("(?i)"+regexp.QuoteMeta(name)).ReplaceAllString(example, "[…]")
+		}
+	}
+	return example
 }

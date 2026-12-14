@@ -231,7 +231,7 @@ func (r *Repository) ListMessages(ctx context.Context, tenantID, conversationID 
 	}
 	messages := make([]domain.Message, 0, len(rows))
 	for i := len(rows) - 1; i >= 0; i-- {
-		messages = append(messages, messageFromRow(rows[i]))
+		messages = append(messages, messageFromRow(sqlcgen.Message(rows[i])))
 	}
 	return messages, nil
 }

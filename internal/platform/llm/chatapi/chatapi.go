@@ -49,6 +49,8 @@ type request struct {
 }
 
 type response struct {
+	ID      string `json:"id"`
+	Model   string `json:"model"`
 	Choices []struct {
 		Message struct {
 			Content string `json:"content"`
@@ -87,15 +89,22 @@ func (p *Provider) Chat(ctx context.Context, messages []llm.Message, opts llm.Ch
 		return "", fmt.Errorf("%w: chat API transport failure", llm.ErrUnavailable)
 	}
 	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%w: chat API HTTP %d", llm.ErrUnavailable, res.StatusCode)
-	}
 	var reply response
-	if err := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&reply); err != nil {
-		return "", fmt.Errorf("%w: invalid chat API response", llm.ErrUnavailable)
+	decodeErr := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&reply)
+	if reply.ID == "" {
+		reply.ID = res.Header.Get("X-Request-ID")
+	}
+	if opts.OnResponse != nil {
+		opts.OnResponse(reply.ID, reply.Model)
 	}
 	if reply.Usage != nil && opts.OnUsage != nil {
 		opts.OnUsage(*reply.Usage)
+	}
+	if res.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("%w: chat API HTTP %d", llm.ErrUnavailable, res.StatusCode)
+	}
+	if decodeErr != nil {
+		return "", fmt.Errorf("%w: invalid chat API response", llm.ErrUnavailable)
 	}
 	if len(reply.Choices) == 0 || reply.Choices[0].FinishReason != "stop" || strings.TrimSpace(reply.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("%w: incomplete chat API response", llm.ErrUnavailable)

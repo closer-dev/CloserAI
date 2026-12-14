@@ -1,5 +1,7 @@
 "use client";
 
+import KnowledgeScope, { useScope } from "../components/KnowledgeScope";
+import QualityDesk, { reason } from "./QualityDesk";
 import { useState } from "react";
 import { UploadCloud, Search, CheckCircle2, FileText, Sparkles, LoaderCircle, RotateCw, Play } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -32,6 +34,9 @@ interface Document {
 }
 
 interface Answer {
+ detail?: string;
+ cited?: Source[];
+ search?: {profile:string;ms:number;searches:number;threshold:number;candidates?:(Source&{rejected?:string;pass:number})[]};
   answer: string;
   sources: Source[];
   handoff: boolean;
@@ -46,16 +51,22 @@ export default function KnowledgePage() {
   const bots = useBots();
   const [botID, setBotID] = useState("");
   const [question, setQuestion] = useState("");
+  const libraryKey = ["documents", me.data?.tenant_id];
   const documents = useQuery({
-    queryKey: ["documents"],
+    queryKey: libraryKey,
+    enabled: !!me.data?.tenant_id,
     queryFn: ({ signal }) => api<Document[]>("/documents", { signal }),
     refetchInterval: ({ state }) => state.data?.some((doc) => doc.status === "pending" || doc.status === "indexing") ? 2000 : false,
   });
-  const refresh = () => cache.invalidateQueries({ queryKey: ["documents"] });
+  const refresh = () => Promise.all([
+    cache.invalidateQueries({ queryKey: libraryKey }),
+    cache.invalidateQueries({ queryKey: ["pilot", me.data?.tenant_id] }),
+    cache.invalidateQueries({ queryKey: ["conversation"] }),
+  ]);
   const upload = useMutation({
     mutationFn: (body: FormData) => api<Document>("/documents", { method: "POST", body }),
     onSuccess: (doc) => {
-      cache.setQueryData<Document[]>(["documents"], (docs) => docs ? [doc, ...docs.filter(({ id }) => id !== doc.id)] : [doc]);
+      cache.setQueryData<Document[]>(libraryKey, (docs) => docs ? [doc, ...docs.filter(({ id }) => id !== doc.id)] : [doc]);
       void refresh();
     },
   });
@@ -71,7 +82,27 @@ export default function KnowledgePage() {
     }),
   });
   const [query, setQuery] = useState("");
-  const [preview, setPreview] = useState(false);
+  const [tab, setTab] = useState("documents");
+  const [initial, setInitial] = useState("");
+  const selected = bots.data?.find((b) => b.id === botID)?.id || bots.data?.[0]?.id || "";
+  const tenant = me.data?.tenant_id || "";
+  const scope = useScope(tenant, owner ? selected : "");
+  const preview = tab === "test";
+  const navigate = (next: string, id = "") => {
+    setTab(next);
+    setInitial(id);
+    window.scrollTo({ top: 0 });
+  };
+  const switchBot = (id: string) => {
+    test.reset();
+    setBotID(id);
+    setInitial("");
+  };
+  const visible = (doc: Document) => scope.data && (!scope.data.dedicated || scope.data.documents.includes(doc.id));
+  const tabs = {
+    documents: "Документы", test: "Проверка ответа", issues: "Что исправить",
+    versions: "Версии", report: "Итоги и расходы", scope: "Доступ",
+  };
   const matches = documents.data?.filter((doc) =>
     [doc.title, doc.filename].some((value) => value.toLowerCase().includes(query.trim().toLowerCase())),
   );
@@ -81,21 +112,48 @@ export default function KnowledgePage() {
   return (
     <div className="page-wrap">
       <PageHeading title="База знаний" description="Документы для ответов бота и проверка по источникам.">
-        {owner && <ActionDialog title="Загрузить документ">{(close) => (
+        {owner && <ActionDialog title={documents.data?.length===0?"Загрузить первый документ":"Загрузить документ"}>{(close) => (
           <section className="content-card">
             <h2><UploadCloud size={21} aria-hidden />Загрузить документ</h2>
+            <p>Документы появятся у ботов с общей базой. Для выделенной базы добавьте их во вкладке «Доступ». Для групп нужно отдельное разрешение.</p>
             <DocumentUpload pending={upload.isPending} onUpload={(body, done) => upload.mutate(body, {
-              onSuccess: () => { done(); setQuery(""); setPreview(false); close(); },
+              onSuccess: () => { done(); setQuery(""); navigate("documents"); close(); },
             })} />
             {upload.error && <p className="error" role="alert">{upload.error.message}</p>}
           </section>
         )}</ActionDialog>}
       </PageHeading>
-      {owner && <div className="knowledge-switch" role="group" aria-label="Раздел базы знаний">
-        <button type="button" aria-pressed={!preview} onClick={() => setPreview(false)}>Документы</button>
-        <button type="button" aria-pressed={preview} onClick={() => setPreview(true)}>Проверка ответа</button>
-      </div>}
-      <div className="content-grid knowledge-grid" data-preview={owner && preview}>
+      {owner && (
+        <div className="bot-picker pilot-tabs" role="group" aria-label="Раздел базы знаний">
+          {Object.entries(tabs).map(([key, title]) => (
+            <button type="button" key={key} aria-pressed={tab === key} onClick={() => navigate(key)}>{title}</button>
+          ))}
+        </div>
+      )}
+      {owner && tab !== "documents" && !preview ? (
+        <div className="pilot">
+          <div className="pilot-actions">
+            <label>Бот
+              <select className="control" value={selected} onChange={(e) => switchBot(e.target.value)}>
+                {bots.data?.map((b) => <option key={b.id} value={b.id}>@{b.username}</option>)}
+              </select>
+            </label>
+            {scope.data && <p>{scope.data.dedicated ? "Выделенная база · документов " + scope.data.documents.length : "Общая база компании"}</p>}
+          </div>
+          {scope.error && <p className="error">{scope.error.message}</p>}
+          {!selected ? (
+            <a className="action-link" href="/settings/">Подключить бота</a>
+          ) : tab === "scope" ? (
+            scope.data && <KnowledgeScope tenant={tenant} bot={selected} key={selected} value={scope.data} documents={documents.data ?? []} />
+          ) : (
+            <QualityDesk key={tenant + selected} tenant={tenant} bot={selected} tab={tab}
+              documents={tab === "versions" ? (documents.data ?? []).filter(visible) : documents.data ?? []}
+              initial={initial} onTab={navigate}
+              onSearch={(q) => { switchBot(selected); setQuestion(q); navigate("test"); }}
+            />
+          )}
+        </div>
+      ) : (<div className="content-grid knowledge-grid" data-preview={owner && preview}>
         <section className="panel content-card">
           <div className="card-heading"><span className="summary-icon tone-violet"><FileText size={20} aria-hidden /></span><div><h2>Документы</h2><p>{documents.data ? `Готово к поиску · ${documents.data.filter((doc) => doc.status === "ready").length} из ${documents.data.length}` : "Файлы рабочего пространства"}</p></div></div>
           <label className="search-control">
@@ -109,6 +167,7 @@ export default function KnowledgePage() {
             <span>Файл «{accepted.filename}» принят. {accepted.status === "ready" ? "Уже доступен для поиска." :
               accepted.status === "failed" ? "Индексация завершилась ошибкой. Подробности рядом с файлом." :
                 "Появится в поиске после индексации."}</span>
+            {accepted.status==="ready" && <button className="action-link" onClick={()=>{setBotID(selected);test.reset();navigate("test")}}>Проверить ответ</button>}
           </p>}
           {(upload.error || remove.error || retry.error || publication.error || documents.error) && <p className="my-3 text-sm text-rose-700" role="alert">{(upload.error || remove.error || retry.error || publication.error || documents.error)?.message}</p>}
           {documents.isPending && <p className="mt-4 text-sm text-slate-500">Загружаем список…</p>}
@@ -125,9 +184,11 @@ export default function KnowledgePage() {
                 <div className="document-meta">
                   <span className={"status-pill tone-" + statuses[doc.status][1]}>{statuses[doc.status][0]}</span>
                   {doc.status === "ready" && !!doc.chunks && <span className="document-chunks">Фрагментов {doc.chunks}</span>}
+                  {owner&&scope.data&&<span className="document-chunks">{scope.data.dedicated?(scope.data.documents.includes(doc.id)?"Доступен @"+(bots.data?.find(b=>b.id===selected)?.username||""):"Вне выбранной базы"):"Общая база"}</span>}
                   {doc.published && <span className="status-pill tone-violet">В группах</span>}
                 </div>
                 {owner && <div className="document-actions">
+                  {doc.status === "ready" && visible(doc) && <button className="action-link" onClick={()=>navigate("versions",doc.id)}>Загрузить новую версию</button>}
                   {doc.index_retryable && <button type="button" className="document-retry" disabled={retry.isPending} onClick={() => retry.mutate(doc.id)}>
                     <RotateCw size={14} aria-hidden />Повторить индексацию
                   </button>}
@@ -136,7 +197,7 @@ export default function KnowledgePage() {
                       onClick={() => publication.mutate(doc)}>Снять публикацию</button>
                   ) : doc.status === "ready" && (
                     <ConfirmAction title="Разрешить ответы в группах?" action="Опубликовать"
-                      message={`Бот сможет цитировать «${doc.title}» в любых группах, гостевых и инлайн-ответах.`}
+                      message={`Боты с доступом к документу «${doc.title}» смогут цитировать его в группах, гостевых и инлайн-ответах.`}
                       onConfirm={() => publication.mutate(doc)} disabled={publication.isPending}>
                       Разрешить в группах
                     </ConfirmAction>
@@ -153,7 +214,7 @@ export default function KnowledgePage() {
 
         {owner && (
           <section className="panel content-card sandbox-card">
-            <div className="card-heading"><span className="summary-icon tone-green"><Sparkles size={20} aria-hidden /></span><div><h2>Проверка ответа</h2><p>Ответ увидите только вы.</p></div></div>
+            <div className="card-heading"><span className="summary-icon tone-green"><Sparkles size={20} aria-hidden /></span><div><h2>Проверка ответа</h2><p>До одного вызова. Расчёт без списания.</p></div></div>
             <form onSubmit={(event) => {
               event.preventDefault();
               const value = question.trim();
@@ -161,8 +222,8 @@ export default function KnowledgePage() {
             }} className="mt-4 grid gap-3">
               <label className="grid gap-1 text-sm font-medium">
                 Настройки бота
-                <select value={botID} onChange={(event) => setBotID(event.target.value)} className="control font-normal">
-                  <option value="">По умолчанию</option>
+                <select value={botID} onChange={(event) => switchBot(event.target.value)} className="control font-normal">
+                  <option value="">Обзор всей базы владельцем</option>
                   {bots.data?.map((bot) => <option key={bot.id} value={bot.id}>@{bot.username}</option>)}
                 </select>
               </label>
@@ -182,12 +243,28 @@ export default function KnowledgePage() {
                 <p className="sandbox-result-title">{explanation?.heading ?? "Ответ бота"}</p>
                 {explanation?.detail && <p className="mb-2 text-sm">{explanation.detail}</p>}
                 {test.data.handoff_reason !== "model_unavailable" && <p className="whitespace-pre-wrap break-words">{test.data.answer}</p>}
+                {test.data.detail && <p>{reason(test.data.detail)}</p>}
+                {!!test.data.search?.searches && (
+                  <details>
+                    <summary>Как искали ответ · {test.data.search.ms} мс</summary>
+                    <p>Индекс {test.data.search.profile} · порог {test.data.search.threshold.toFixed(2)} · поисков {test.data.search.searches}</p>
+                    {test.data.search.candidates?.map((c, i) => (
+                      <p key={i}>
+                        {c.pass}. {c.title} {c.section} · {c.similarity.toFixed(3)} ·{" "}
+                        {c.rejected ? reason(c.rejected)
+                          : test.data?.cited?.some((x) => x.chunk_id === c.chunk_id) ? "Цитата"
+                          : test.data?.sources.some((x) => x.chunk_id === c.chunk_id) ? "Отобран"
+                          : "За пределами контекста"}
+                      </p>
+                    ))}
+                  </details>
+                )}
                 <Sources sources={test.data.sources} />
               </div>
             )}
           </section>
         )}
-      </div>
+      </div>)}
     </div>
   );
 }

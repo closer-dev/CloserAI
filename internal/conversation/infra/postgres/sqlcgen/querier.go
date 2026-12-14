@@ -26,7 +26,7 @@ type Querier interface {
 	LastSubmittedReturn(ctx context.Context, arg LastSubmittedReturnParams) (LastSubmittedReturnRow, error)
 	ListConversations(ctx context.Context, arg ListConversationsParams) ([]ListConversationsRow, error)
 	ListInactiveConversations(ctx context.Context, lastMessageAt time.Time) ([]ListInactiveConversationsRow, error)
-	ListMessages(ctx context.Context, arg ListMessagesParams) ([]Message, error)
+	ListMessages(ctx context.Context, arg ListMessagesParams) ([]ListMessagesRow, error)
 	LockConversation(ctx context.Context, arg LockConversationParams) (LockConversationRow, error)
 	// Незакрытый диалог клиента с ботом; строка блокируется до конца транзакции,
 	// чтобы сообщения одного диалога обрабатывались по очереди.

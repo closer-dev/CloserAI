@@ -216,3 +216,36 @@ body:has(.confirm-dialog[open]) { overflow: hidden; }
 }
 .greeting-preview span { display: block; color: var(--accent); font-weight: 570; font-size: 12px; margin-bottom: 4px; }
 .greeting-preview p { max-height: 140px; overflow: auto; }
+
+.pilot, .pilot form, .answer-tools form { display:grid; gap:16px; min-width:0; }
+.pilot, .answer-tools { color:var(--ink); font-size:14px; line-height:1.55; overflow-wrap:anywhere; }
+.pilot *, .answer-tools * { min-width:0; }
+.pilot h3 {font-size:16px; font-weight:620; letter-spacing:-.02em;}
+.pilot h4 {font-weight:625; color:var(--accent);}
+.pilot p,.pilot small {color:var(--muted);}
+.pilot .error {color:var(--red);}
+.pilot .content-card {display:grid; align-content:start; gap:15px;}
+.pilot form>button,.pilot .button {width:fit-content;max-width:100%;white-space:normal;}
+.pilot summary,.answer-tools summary {color:var(--accent);cursor:pointer;font-weight:550; padding:6px 0;}
+.pilot details[open]>summary {margin-bottom:10px}
+.pilot label, .answer-tools label {display:grid;gap:5px;font-weight:510;}
+.pilot .pilot-check {display:flex;gap:8px;align-items:center;margin:8px 0;}
+.pilot-actions,.revision-row {display:flex;gap:12px;align-items:center;flex-wrap:wrap;}
+.pilot-actions .control {width:auto;max-width:100%;}
+.pilot-item {border-top:1px solid var(--line);padding-top:18px;display:grid;gap:10px;justify-items:start;}
+.pilot-pair,.pilot-metrics {display:grid;gap:12px;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;}
+.pilot-metrics {grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr));}
+.pilot-inset,.revision-row {padding:16px;border:1px solid var(--line);border-radius:16px;background:var(--field);width:100%;}
+.pilot-inset p {margin:7px 0;white-space:pre-wrap;}
+.pilot-inset mark {background:var(--raised);color:var(--accent);font-weight:600;}
+.revision-row {text-align:left;justify-content:space-between;}
+.revision-row[aria-pressed=true] {border-color:var(--accent);background:var(--raised);}
+.answer-tools {font-size:12px;margin-top:8px;}
+.answer-tools form {padding:10px 0;}
+.pilot .action-link:disabled {opacity:.5}
+@media(max-width:720px){
+ .pilot-pair {grid-template-columns:minmax(0,1fr)}
+ .pilot-tabs button {flex:1 1 auto;padding:9px;}
+ .pilot .control {width:100%}
+ .pilot-actions label {width:100%}
+}

@@ -10,6 +10,7 @@ import (
 	auth "closerai/internal/auth/api"
 	"closerai/internal/kernel"
 	"closerai/internal/platform/httpx"
+	"closerai/internal/platform/llm"
 	"closerai/internal/rag/domain"
 )
 
@@ -30,9 +31,9 @@ func Routes(r gin.IRouter, service domain.Service, settings func(*gin.Context, u
 			httpx.Fail(c, err)
 			return
 		}
-		result, err := service.Answer(c.Request.Context(), domain.Request{
+		result, err := service.Answer(llm.WithOperation(c.Request.Context(), auth.FromContext(c).TenantID, body.BotID, llm.Sandbox, uuid.New()), domain.Request{
 			TenantID: auth.FromContext(c).TenantID, SystemPrompt: prompt, Threshold: threshold,
-			Question: body.Question, History: body.History,
+			Scope: kernel.KnowledgeScope{Audience: body.BotID}, Question: body.Question, History: body.History,
 		})
 		if errors.Is(err, domain.ErrInvalidQuestion) {
 			httpx.BadRequest(c, err)

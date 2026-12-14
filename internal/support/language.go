@@ -93,7 +93,7 @@ func (s *Service) Outgoing(ctx context.Context, c kernel.SupportChat, original s
 	if err != nil {
 		return "", err
 	}
-	return s.translate(ctx, original, lang)
+	return s.translate(llm.WithOperation(ctx, c.TenantID, c.BotID, llm.Translation, uuid.New()), original, lang)
 }
 
 type translationJob struct {
@@ -129,15 +129,15 @@ func (s *Service) IncomingLanguage(ctx context.Context, c kernel.SupportChat, id
 func (w *translationWorker) Work(ctx context.Context, job *river.Job[translationJob]) error {
 	s := w.s
 	var text string
-	var conv, tenant uuid.UUID
-	err := s.pool.QueryRow(ctx, `SELECT m.text,m.conversation_id,c.tenant_id FROM support_translations t JOIN messages m ON m.id=t.message_id JOIN conversations c ON c.id=m.conversation_id WHERE t.message_id=$1 AND t.translated IS NULL`, job.Args.ID).Scan(&text, &conv, &tenant)
+	var conv, tenant, bot uuid.UUID
+	err := s.pool.QueryRow(ctx, `SELECT m.text,m.conversation_id,c.tenant_id,c.bot_id FROM support_translations t JOIN messages m ON m.id=t.message_id JOIN conversations c ON c.id=m.conversation_id WHERE t.message_id=$1 AND t.translated IS NULL`, job.Args.ID).Scan(&text, &conv, &tenant, &bot)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	out, err := s.translate(ctx, text, "ru")
+	out, err := s.translate(llm.WithOperation(ctx, tenant, bot, llm.Translation, job.Args.ID), text, "ru")
 	if err != nil {
 		return err
 	}

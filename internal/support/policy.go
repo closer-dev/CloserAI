@@ -13,7 +13,9 @@ import (
 	"strings"
 	"time"
 
+	"closerai/internal/kernel"
 	"closerai/internal/platform/httpx"
+	"closerai/internal/platform/llm"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -21,13 +23,17 @@ import (
 )
 
 type PolicyAnswer struct {
-	Text      string      `json:"text"`
-	Handoff   bool        `json:"handoff"`
-	Documents []uuid.UUID `json:"documents"`
-	Tokens    int         `json:"tokens"`
+	Usage     *kernel.TokenUsage `json:"usage,omitempty"`
+	Reason    string             `json:"reason,omitempty"`
+	Sources   []kernel.Source    `json:"sources,omitempty"`
+	Text      string             `json:"text"`
+	Handoff   bool               `json:"handoff"`
+	Documents []uuid.UUID        `json:"documents"`
+	Tokens    int                `json:"tokens"`
 }
 type policyJob struct {
-	ID uuid.UUID `json:"id"`
+	Run uuid.UUID `json:"run"`
+	ID  uuid.UUID `json:"id"`
 }
 
 func (policyJob) Kind() string { return "support.policy_check" }
@@ -43,15 +49,16 @@ func (w *policyWorker) Work(ctx context.Context, job *river.Job[policyJob]) (wor
 	var bot, tenant, draft uuid.UUID
 	var question string
 	var before, after []byte
-	err := s.pool.QueryRow(ctx, `SELECT r.bot_id,b.tenant_id,r.id,p.question,p.before_answer,p.after_answer FROM support_policy_checks p
-	JOIN support_policy_drafts r ON r.id=p.draft_id JOIN bots b ON b.id=r.bot_id JOIN documents d ON d.id=r.id WHERE p.id=$1 AND d.revision_state='draft'`, job.Args.ID).Scan(&bot, &tenant, &draft, &question, &before, &after)
+	var snapshot string
+	err := s.pool.QueryRow(ctx, `UPDATE support_policy_checks p SET state='running',updated_at=now()
+ FROM support_policy_drafts r JOIN bots b ON b.id=r.bot_id JOIN documents d ON d.id=r.id JOIN documents base ON base.id=r.base_id
+ WHERE r.id=p.draft_id AND p.id=$1 AND p.run_id=$2 AND p.state='queued' AND d.revision_state='draft' AND base.revision_state='active'
+ RETURNING r.bot_id,b.tenant_id,r.id,p.question,p.before_answer,p.after_answer,p.snapshot`, job.Args.ID, job.Args.Run).Scan(&bot, &tenant, &draft, &question, &before, &after, &snapshot)
+
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
-		return err
-	}
-	if _, err := s.pool.Exec(ctx, "UPDATE support_policy_checks SET state='running',updated_at=now() WHERE id=$1", job.Args.ID); err != nil {
 		return err
 	}
 	defer func() {
@@ -59,7 +66,9 @@ func (w *policyWorker) Work(ctx context.Context, job *river.Job[policyJob]) (wor
 		if workErr != nil {
 			state = "failed"
 		}
-		_, err := s.pool.Exec(ctx, "UPDATE support_policy_checks SET state=$2,updated_at=now() WHERE id=$1", job.Args.ID, state)
+		save, cancel := context.WithTimeout(context.WithoutCancel(ctx), 3*time.Second)
+		defer cancel()
+		_, err := s.pool.Exec(save, "UPDATE support_policy_checks SET state=$2,updated_at=now() WHERE id=$1 AND run_id=$3", job.Args.ID, state, job.Args.Run)
 		if workErr == nil {
 			workErr = err
 		}
@@ -68,13 +77,24 @@ func (w *policyWorker) Work(ctx context.Context, job *river.Job[policyJob]) (wor
 		if (!preview && len(before) > 0) || (preview && len(after) > 0) {
 			continue
 		}
+		snap, e := s.snapshot(ctx, bot, draft)
+		if e != nil {
+			return e
+		}
+		if snap != snapshot {
+			return errors.New("policy snapshot changed")
+		}
 		version := uuid.Nil
 		column := "before_answer"
 		if preview {
 			version = draft
 			column = "after_answer"
 		}
-		ans, err := s.PolicyAnswer(ctx, bot, tenant, version, question)
+		purpose := llm.Before
+		if preview {
+			purpose = llm.After
+		}
+		ans, err := s.PolicyAnswer(llm.WithOperation(ctx, tenant, bot, purpose, job.Args.Run), bot, tenant, version, question)
 		if err != nil {
 			return err
 		}
@@ -82,7 +102,7 @@ func (w *policyWorker) Work(ctx context.Context, job *river.Job[policyJob]) (wor
 		if err != nil {
 			return err
 		}
-		if _, err := s.pool.Exec(ctx, "UPDATE support_policy_checks SET "+column+"=$2 WHERE id=$1 AND "+column+" IS NULL", job.Args.ID, data); err != nil {
+		if _, err := s.pool.Exec(ctx, "UPDATE support_policy_checks SET "+column+"=$2 WHERE id=$1 AND "+column+" IS NULL AND run_id=$3", job.Args.ID, data, job.Args.Run); err != nil {
 			return err
 		}
 	}
@@ -90,6 +110,8 @@ func (w *policyWorker) Work(ctx context.Context, job *river.Job[policyJob]) (wor
 }
 
 func (s *Service) policyRoutes(g *gin.RouterGroup, owner gin.HandlerFunc) {
+	g.GET("/drafts", owner, s.listDrafts)
+	g.POST("/drafts/:id/restore", owner, s.restore)
 	g.POST("/policies/:id/drafts", owner, s.policyDraft)
 	g.GET("/drafts/:id", owner, s.policyReport)
 	g.POST("/drafts/:id/check", owner, s.policyCheck)
@@ -131,7 +153,7 @@ func (s *Service) policyDraft(c *gin.Context) {
 		q := s.q(ctx)
 		var tenant uuid.UUID
 		var title string
-		err := q.QueryRow(ctx, `SELECT b.tenant_id,d.title FROM bots b JOIN documents d ON d.tenant_id=b.tenant_id WHERE b.id=$1 AND d.id=$2 AND d.telegram_bot_id IS NULL AND d.status='ready' AND d.revision_state='active' FOR SHARE OF d`, botID(c), base).Scan(&tenant, &title)
+		err := q.QueryRow(ctx, `SELECT b.tenant_id,d.title FROM bots b JOIN documents d ON d.tenant_id=b.tenant_id WHERE b.id=$1 AND d.id=$2 AND d.telegram_bot_id IS NULL AND team_document_visible(b.tenant_id,b.id,d.id) AND d.status='ready' AND d.revision_state='active' FOR SHARE OF d`, botID(c), base).Scan(&tenant, &title)
 		if err != nil {
 			return err
 		}
@@ -152,11 +174,12 @@ func (s *Service) policyDraft(c *gin.Context) {
 }
 
 type policyCase struct {
-	Question string `json:"question" binding:"required,max=500"`
-	Expected string `json:"expected" binding:"max=240"`
+	Rule     expectation `json:"expectation"`
+	Question string      `json:"question" binding:"required,max=500"`
+	Expected string      `json:"expected" binding:"max=240"`
 }
 
-var amountPattern = regexp.MustCompile(`(?i)([0-9]{1,3}(?:[ \x{00a0}][0-9]{3})+|[0-9]{1,8})\s*(?:₽|руб)`)
+var amountPattern = regexp.MustCompile(`(?i)(?:от|свыше|более|начиная с|не менее|при сумме)\s+([0-9]{1,3}(?:[ \x{00a0}][0-9]{3})+|[0-9]{1,8})\s*(?:₽|руб)`)
 
 func defaultChecks(text string) []policyCase {
 	out := []policyCase{{Question: "Какие условия действуют согласно этому регламенту?"}}
@@ -192,22 +215,28 @@ func (s *Service) policyReport(c *gin.Context) {
 		return
 	}
 	var status, state string
-	err = s.pool.QueryRow(c.Request.Context(), "SELECT d.status,d.revision_state FROM documents d JOIN support_policy_drafts r ON r.id=d.id WHERE d.id=$1 AND r.bot_id=$2", id, botID(c)).Scan(&status, &state)
+	err = s.pool.QueryRow(c.Request.Context(), "SELECT d.status,d.revision_state FROM documents d JOIN support_policy_drafts r ON r.id=d.id WHERE d.id=$1 AND r.bot_id=$2 AND (d.revision_state<>'draft' OR team_document_visible(d.tenant_id,r.bot_id,r.base_id))", id, botID(c)).Scan(&status, &state)
 	if err != nil {
 		reply(c, nil, err)
 		return
 	}
-	rows, err := s.pool.Query(c.Request.Context(), `SELECT question,expected,state,before_answer,after_answer,
-	CASE WHEN before_answer IS NOT NULL AND after_answer IS NOT NULL THEN before_answer->>'text' IS DISTINCT FROM after_answer->>'text' END AS changed,
-	CASE WHEN expected<>'' AND after_answer IS NOT NULL THEN position(lower(expected) in lower(after_answer->>'text'))>0 END AS matches_expected
-	FROM support_policy_checks WHERE draft_id=$1 ORDER BY question`, id)
-	if err != nil {
-		reply(c, nil, err)
-		return
+	items, err := s.results(c.Request.Context(), botID(c), id, state != "draft")
+	var text string
+	var truncated bool
+	if err == nil {
+		err = s.pool.QueryRow(c.Request.Context(), scanRules, id).Scan(&text, &truncated)
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowToMap)
-	reply(c, gin.H{"index_status": status, "state": state, "cases": items}, err)
+	var estimate *string
+	if err == nil {
+		err = s.pool.QueryRow(c.Request.Context(), `SELECT round(2*avg(sample.input_tokens*r.input_million+sample.output_tokens*r.output_million)*0.000001,6)::text
+ FROM (SELECT input_tokens,output_tokens FROM model_attempts WHERE bot_id=$1 AND provider=$2 AND model=$3 AND state='ok' AND input_tokens IS NOT NULL ORDER BY started DESC LIMIT 100) sample
+ CROSS JOIN (SELECT input_million,output_million FROM model_rates WHERE provider=$2 AND model=$3 AND effective<=now() ORDER BY effective DESC LIMIT 1) r`, botID(c), s.Vendor, s.Model).Scan(&estimate)
+	}
+	reply(c, gin.H{"estimate": estimate, "model": s.Model, "index_status": status, "state": state, "cases": items, "suggested": defaultChecks(text), "truncated": truncated}, err)
 }
+
+const scanRules = `SELECT coalesce(string_agg(content,' ' ORDER BY chunk_index),''),count(*)=128 FROM (SELECT content,chunk_index FROM chunks WHERE document_id=$1 ORDER BY chunk_index LIMIT 128) x`
+
 func (s *Service) policyPublish(c *gin.Context) {
 	id, err := uuid.Parse(c.Param("id"))
 	if err != nil {
@@ -216,29 +245,43 @@ func (s *Service) policyPublish(c *gin.Context) {
 	}
 	err = s.tx.Do(c.Request.Context(), func(ctx context.Context) error {
 		q := s.q(ctx)
+		var locked uuid.UUID
+		if err := q.QueryRow(ctx, "SELECT id FROM bots WHERE id=$1 FOR UPDATE", botID(c)).Scan(&locked); err != nil {
+			return err
+		}
 		var base uuid.UUID
 		var current, draft string
-		var published bool
-		err := q.QueryRow(ctx, `SELECT r.base_id,b.revision_state,d.revision_state,b.published FROM support_policy_drafts r JOIN documents b ON b.id=r.base_id JOIN documents d ON d.id=r.id
-		WHERE r.bot_id=$1 AND r.id=$2 FOR UPDATE OF b,d`, botID(c), id).Scan(&base, &current, &draft, &published)
+		var published, ready bool
+		err := q.QueryRow(ctx, `SELECT r.base_id,b.revision_state,d.revision_state,b.published,d.status='ready' AND team_document_visible(d.tenant_id,r.bot_id,b.id) FROM support_policy_drafts r JOIN documents b ON b.id=r.base_id JOIN documents d ON d.id=r.id
+		WHERE r.bot_id=$1 AND r.id=$2 AND b.tenant_id=d.tenant_id FOR UPDATE OF b,d`, botID(c), id).Scan(&base, &current, &draft, &published, &ready)
 		if err != nil {
 			return err
 		}
 		if draft == "active" {
 			return nil
 		}
-		if current != "active" || draft != "draft" {
+		if !ready || current != "active" || draft != "draft" {
 			return httpx.NewError(409, "версия устарела")
 		}
-		var n, bad int
-		err = q.QueryRow(ctx, `SELECT count(*),count(*) FILTER(WHERE before_answer IS NULL OR after_answer IS NULL OR (expected<>'' AND position(lower(expected) in lower(after_answer->>'text'))=0)) FROM support_policy_checks WHERE draft_id=$1`, id).Scan(&n, &bad)
+		items, err := s.results(ctx, botID(c), id, false)
 		if err != nil {
 			return err
 		}
-		if n == 0 || bad != 0 {
+		for _, item := range items {
+			if item.Verdict != "pass" {
+				return httpx.NewError(409, "есть ошибки или неподтверждённые ответы")
+			}
+		}
+		if len(items) == 0 {
 			return httpx.NewError(409, "проверьте контрольные ответы перед публикацией")
 		}
 		if _, err = q.Exec(ctx, "UPDATE documents SET revision_state='retired',published=false WHERE id=$1", base); err != nil {
+			return err
+		}
+		if _, err = q.Exec(ctx, `UPDATE bot_knowledge SET documents=array_replace(documents,$1::uuid,$2::uuid) WHERE $1=ANY(documents)`, base, id); err != nil {
+			return err
+		}
+		if _, err = q.Exec(ctx, `UPDATE support_gap_topics SET document_id=$2 WHERE document_id=$1`, base, id); err != nil {
 			return err
 		}
 		_, err = q.Exec(ctx, "UPDATE documents SET revision_state='active',published=$2 WHERE id=$1", id, published)
@@ -252,7 +295,7 @@ func (s *Service) scheduleChecks(ctx context.Context, bot, id uuid.UUID, cases [
 		q := s.q(ctx)
 		var excerpt string
 		var ready bool
-		err := q.QueryRow(ctx, `SELECT d.status='ready' AND d.revision_state='draft' AND base.revision_state='active',coalesce((SELECT string_agg(content,' ' ORDER BY chunk_index) FROM (SELECT content,chunk_index FROM chunks WHERE document_id=d.id ORDER BY chunk_index LIMIT 4) x),'')
+		err := q.QueryRow(ctx, `SELECT d.status='ready' AND d.revision_state='draft' AND base.revision_state='active' AND team_document_visible(base.tenant_id,p.bot_id,base.id),coalesce((SELECT string_agg(content,' ' ORDER BY chunk_index) FROM (SELECT content,chunk_index FROM chunks WHERE document_id=d.id ORDER BY chunk_index LIMIT 128) x),'')
 		FROM support_policy_drafts p JOIN documents d ON d.id=p.id JOIN documents base ON base.id=p.base_id WHERE p.bot_id=$1 AND p.id=$2 FOR UPDATE OF d`, bot, id).Scan(&ready, &excerpt)
 		if err != nil {
 			return err
@@ -263,26 +306,49 @@ func (s *Service) scheduleChecks(ctx context.Context, bot, id uuid.UUID, cases [
 		if len(cases) == 0 {
 			cases = defaultChecks(excerpt)
 		}
+		snap, err := s.snapshot(ctx, bot, id)
+		if err != nil {
+			return err
+		}
 		for _, v := range cases {
 			question := strings.TrimSpace(v.Question)
 			if question == "" {
 				return httpx.NewError(400, "нужен вопрос")
 			}
-			var check uuid.UUID
-			err := q.QueryRow(ctx, `INSERT INTO support_policy_checks(draft_id,question,expected) VALUES($1,$2,$3) ON CONFLICT(draft_id,question) DO UPDATE SET state='queued',updated_at=now(),expected=excluded.expected
-				WHERE support_policy_checks.state='failed' OR (support_policy_checks.state='running' AND support_policy_checks.updated_at<now()-interval '10 minutes') RETURNING id`, id, question, strings.TrimSpace(v.Expected)).Scan(&check)
+			var check, run uuid.UUID
+			rule, err := json.Marshal(v.Rule)
+			if err != nil {
+				return err
+			}
+			var state string
+			err = q.QueryRow(ctx, `INSERT INTO support_policy_checks AS c(draft_id,question,expected,expectation,snapshot)
+ VALUES($1,$2,$3,$4,$5) ON CONFLICT(draft_id,question) DO UPDATE SET
+ expected=excluded.expected,expectation=excluded.expectation,reviewed_by=NULL,reviewed_at=NULL,
+ state=CASE WHEN c.snapshot=$5 AND c.state='done' THEN 'done' ELSE 'queued' END,
+ before_answer=CASE WHEN c.snapshot=$5 THEN c.before_answer END,
+ after_answer=CASE WHEN c.snapshot=$5 THEN c.after_answer END,
+ updated_at=now(),run_id=gen_random_uuid(),snapshot=$5
+ WHERE c.snapshot IS DISTINCT FROM $5 OR c.state='failed' OR
+ (c.state IN ('running','queued') AND c.updated_at<now()-interval '10 minutes') OR
+ (c.state='done' AND (c.expected<>excluded.expected OR c.expectation<>excluded.expectation))
+ RETURNING id,run_id,state`, id, question, strings.TrimSpace(v.Expected), rule, snap).Scan(&check, &run, &state)
 			if errors.Is(err, pgx.ErrNoRows) {
-				if v.Expected != "" {
-					if _, err = q.Exec(ctx, "UPDATE support_policy_checks SET expected=$3 WHERE draft_id=$1 AND question=$2", id, question, strings.TrimSpace(v.Expected)); err != nil {
-						return err
-					}
+				var same bool
+				if e := q.QueryRow(ctx, "SELECT expected=$3 AND expectation=$4 FROM support_policy_checks WHERE draft_id=$1 AND question=$2", id, question, strings.TrimSpace(v.Expected), rule).Scan(&same); e != nil {
+					return e
+				}
+				if !same {
+					return httpx.NewError(409, "проверка выполняется, повторите после завершения")
 				}
 				continue
 			}
 			if err != nil {
 				return err
 			}
-			if err := s.queue.Enqueue(ctx, policyJob{check}, &river.InsertOpts{MaxAttempts: 2, UniqueOpts: river.UniqueOpts{ByArgs: true}}); err != nil {
+			if state == "done" {
+				continue
+			}
+			if err := s.queue.Enqueue(ctx, policyJob{ID: check, Run: run}, &river.InsertOpts{MaxAttempts: 1, UniqueOpts: river.UniqueOpts{ByArgs: true}}); err != nil {
 				return err
 			}
 		}
