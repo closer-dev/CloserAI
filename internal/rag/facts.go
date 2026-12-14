@@ -9,9 +9,34 @@ import (
 )
 
 var duration = regexp.MustCompile(`(\d+) (?:(календарн|рабоч)\pL* )?(?:дн\pL*|день)(?:[^\pL]|$)`)
+var impliedPrice = regexp.MustCompile(`(?:^| )(?:за|на) (\d{3,7})[?!.]*$`)
 var price = regexp.MustCompile(`(от |свыше |более )?(\d+) ₽`)
 var sentence = regexp.MustCompile(`[.!?;\n]+`)
+var contactNumber = regexp.MustCompile(`(?:^|[^0-9])(?:\+?[0-9][() -]*){7,15}(?:[^0-9]|$)`)
 var startEvents = []string{"получен", "приемк", "оплат", "уведомлен"}
+
+type dayInterval struct {
+	number string
+	unit   string
+}
+
+func (d dayInterval) matches(s string) bool {
+	for _, span := range duration.FindAllStringSubmatch(s, -1) {
+		if span[1] == d.number && span[2] == d.unit {
+			return true
+		}
+	}
+	return false
+}
+
+func elapsedAfterApplication(q string) dayInterval {
+	if strings.Contains(q, "заяв") && containsOne(q, "пошл", "идут", "отсч", "начал", "прошл", "момент", "считат") {
+		if d := duration.FindAllStringSubmatch(q, 2); len(d) == 1 && d[0][2] != "" {
+			return dayInterval{d[0][1], d[0][2]}
+		}
+	}
+	return dayInterval{}
+}
 
 func grounded(question, text string, cited []kernel.Source) bool {
 	var source string
@@ -19,8 +44,24 @@ func grounded(question, text string, cited []kernel.Source) bool {
 		source += s.Content + "\n"
 	}
 	q := kernel.ConditionText(question)
+	if containsOne(q, "курьер", "достав") && !containsOne(q, "заказ №", "номер", "артикул") {
+		if m := impliedPrice.FindStringSubmatch(q); len(m) > 0 {
+			q += " " + m[1] + " ₽"
+		}
+	}
 	a := kernel.ConditionText(citation.ReplaceAllString(text, ""))
 	doc := kernel.ConditionText(source)
+	if !consistentIntervals(a, doc) {
+		return false
+	}
+	// Silence about an extra service does not make it free, forbidden or
+	// available. A base delivery tariff cannot establish a surcharge.
+	if containsOne(q, "доплат", "надбавк") && !containsOne(doc, "доплат", "надбавк") {
+		return false
+	}
+	if containsOne(q, "номер телефона", "телефон", "позвонить") && !contactNumber.MatchString(doc) {
+		return false
+	}
 	if strings.Contains(q, "продл") && !strings.Contains(doc, "продл") {
 		return false
 	}
@@ -67,6 +108,9 @@ func grounded(question, text string, cited []kernel.Source) bool {
 				return false
 			}
 		}
+	}
+	if elapsed := elapsedAfterApplication(q); elapsed.unit != "" && !elapsed.matches(a) {
+		return false
 	}
 	// An answer comparing intervals must cover each requested interval.
 	if len(asked) > 1 {
@@ -138,4 +182,10 @@ func deliveryConsistent(q, a, doc string) bool {
 		return kernel.ConditionMatch(a, "бесплатна") && !kernel.ConditionMatch(a, fee+" ₽")
 	}
 	return kernel.ConditionMatch(a, fee+" ₽") && !kernel.ConditionMatch(a, "бесплатна")
+}
+
+func acknowledgesMissingFact(answer string) bool {
+	a := normalize(answer)
+	return containsOne(a, "нет информации", "нет сведений", "не указано в источнике", "не указан в источнике", "информация отсутствует", "нет данных") ||
+		(containsOne(a, "источник", "документ", "материал") && containsOne(a, "не указан", "не приведен", "не описан"))
 }

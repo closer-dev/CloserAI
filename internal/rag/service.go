@@ -125,7 +125,7 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 		}
 	}
 	switch {
-	case strings.Contains(text, operatorMarker):
+	case strings.Contains(text, operatorMarker) || acknowledgesMissingFact(text):
 		detail = "no_answer"
 	case text == "" || len(cited) == 0:
 		detail = "invalid_citation"
@@ -133,6 +133,9 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 		detail = "fact_conflict"
 	}
 	if detail != "" {
+		if quote, refs := quoteIntervals(req, detail, used); quote != "" {
+			return Result{Text: quote, Sources: used, Cited: refs, Search: info, Usage: usage}, nil
+		}
 		r := reject(detail, used)
 		r.Usage = usage
 		return r, nil

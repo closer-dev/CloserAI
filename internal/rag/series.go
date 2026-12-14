@@ -154,7 +154,7 @@ func (s *service) AnswerSeries(ctx context.Context, req Request, texts []string)
 		p := &parts[i]
 		if p.Handoff {
 			p.Detail = "no_answer"
-		} else if !grounded(texts[p.Messages[len(p.Messages)-1]-1], p.Text, p.Sources) {
+		} else if acknowledgesMissingFact(p.Text) || !grounded(texts[p.Messages[len(p.Messages)-1]-1], p.Text, p.Sources) {
 			p.Handoff = true
 			p.Text = HandoffText
 			p.Reason = "no_relevant_context"
