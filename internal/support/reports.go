@@ -98,7 +98,7 @@ func (s *Service) reportRoutes(g *gin.RouterGroup, identity func(*gin.Context) k
 			return
 		}
 		var id uuid.UUID
-		err := s.pool.QueryRow(c.Request.Context(), `UPDATE support_episodes SET topic=nullif(lower(btrim($1)),'') WHERE answer_id=$2 AND bot_id=$3 RETURNING id`, mask(v.Topic, nil), v.Message, botID(c)).Scan(&id)
+		err := s.pool.QueryRow(c.Request.Context(), `UPDATE support_episodes SET topic=nullif(closer_lower(btrim($1)),'') WHERE answer_id=$2 AND bot_id=$3 RETURNING id`, mask(v.Topic, nil), v.Message, botID(c)).Scan(&id)
 		reply(c, gin.H{"id": id}, err)
 	})
 	g.GET("/report", owner, func(c *gin.Context) {

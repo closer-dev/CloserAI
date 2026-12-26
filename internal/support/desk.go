@@ -121,7 +121,7 @@ func (w *gapWorker) Work(ctx context.Context, job *river.Job[gapJob]) error {
 		if err := q.QueryRow(ctx, "SELECT id FROM bots WHERE id=$1 FOR UPDATE", bot).Scan(&id); err != nil {
 			return err
 		}
-		err := q.QueryRow(ctx, "SELECT id FROM support_gap_topics WHERE bot_id=$1 AND (lower(title)=lower($2) OR 1-(embedding <=> $3::vector)>=0.70) ORDER BY (lower(title)=lower($2)) DESC, embedding <=> $3::vector LIMIT 1", bot, text, vector).Scan(&id)
+		err := q.QueryRow(ctx, "SELECT id FROM support_gap_topics WHERE bot_id=$1 AND (closer_lower(title)=closer_lower($2) OR 1-(embedding <=> $3::vector)>=0.70) ORDER BY (closer_lower(title)=closer_lower($2)) DESC, embedding <=> $3::vector LIMIT 1", bot, text, vector).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			err = q.QueryRow(ctx, "INSERT INTO support_gap_topics(bot_id,title,embedding) VALUES($1,$2,$3) RETURNING id", bot, text, vector).Scan(&id)
 		}

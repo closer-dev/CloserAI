@@ -132,7 +132,7 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 		}
 	}
 	switch {
-	case strings.Contains(text, operatorMarker) || acknowledgesMissingFact(text):
+	case hasOperatorMarker(text) || acknowledgesMissingFact(text):
 		detail = "no_answer"
 	case text == "" || len(cited) == 0:
 		detail = "invalid_citation"
@@ -148,6 +148,13 @@ func (s *service) Answer(ctx context.Context, req Request) (Result, error) {
 		return r, nil
 	}
 	return Result{Text: text, Sources: used, Cited: cited, Search: info, Usage: usage}, nil
+}
+
+// Small models can transliterate the reserved marker, even when they
+// append an otherwise valid citation. Keep it out of customer replies.
+func hasOperatorMarker(text string) bool {
+	upper := strings.ToUpper(text)
+	return strings.Contains(upper, operatorMarker) || strings.Contains(upper, "НЕЕД_ОПЕРАТОР")
 }
 
 var citation = regexp.MustCompile(`\[([0-9]+)\]`)

@@ -286,6 +286,36 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 		router.ServeHTTP(rec, r)
 		return rec
 	}
+	// Each read is checked with a positive control on a real, tenant-scoped bot.
+	for _, resource := range []string{"tools", "scope", "report", "drafts", "reviews", "controls", "calendars"} {
+		t.Run("access/"+resource, func(t *testing.T) {
+			path := "/api/support/" + bot.ID.String() + "/" + resource
+			operatorStatus := http.StatusForbidden
+			if resource == "calendars" {
+				operatorStatus = http.StatusOK
+			}
+			for _, tc := range []struct {
+				name  string
+				actor *kernel.Identity
+				want  int
+			}{
+				{"signed_out", nil, http.StatusUnauthorized},
+				{"other_team", &other, http.StatusNotFound},
+				{"operator", &operator, operatorStatus},
+				{"owner", &owner, http.StatusOK},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					res := request(http.MethodGet, path, nil, "", "", tc.actor)
+					require.Equal(t, tc.want, res.Code)
+					if tc.want != http.StatusOK {
+						require.NotContains(t, res.Body.String(), owner.TenantID.String())
+						require.NotContains(t, res.Body.String(), bot.ID.String())
+					}
+				})
+			}
+		})
+	}
+
 	upload := func(filename, text string) uuid.UUID {
 		var body bytes.Buffer
 		form := multipart.NewWriter(&body)

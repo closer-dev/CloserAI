@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"closerai/internal/kernel"
 	"closerai/internal/platform/llm"
@@ -48,12 +49,16 @@ type request struct {
 	ResponseFormat any           `json:"response_format,omitempty"`
 }
 
+const maxResponseBytes = 4 << 20
+
 type response struct {
+	Error   any    `json:"error"`
 	ID      string `json:"id"`
 	Model   string `json:"model"`
 	Choices []struct {
 		Message struct {
 			Content string `json:"content"`
+			Refusal string `json:"refusal"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -90,7 +95,16 @@ func (p *Provider) Chat(ctx context.Context, messages []llm.Message, opts llm.Ch
 	}
 	defer res.Body.Close()
 	var reply response
-	decodeErr := json.NewDecoder(io.LimitReader(res.Body, 4<<20)).Decode(&reply)
+	// Validate the whole envelope, including any bytes after the first object.
+	raw, readErr := io.ReadAll(io.LimitReader(res.Body, maxResponseBytes+1))
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	valid := readErr == nil && len(raw) <= maxResponseBytes && utf8.Valid(raw) && json.Unmarshal(raw, &reply) == nil
+	if !valid {
+		// Do not account partial fields from a malformed provider response.
+		reply = response{}
+	}
 	if reply.ID == "" {
 		reply.ID = res.Header.Get("X-Request-ID")
 	}
@@ -103,10 +117,10 @@ func (p *Provider) Chat(ctx context.Context, messages []llm.Message, opts llm.Ch
 	if res.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("%w: chat API HTTP %d", llm.ErrUnavailable, res.StatusCode)
 	}
-	if decodeErr != nil {
+	if !valid || reply.Error != nil {
 		return "", fmt.Errorf("%w: invalid chat API response", llm.ErrUnavailable)
 	}
-	if len(reply.Choices) == 0 || reply.Choices[0].FinishReason != "stop" || strings.TrimSpace(reply.Choices[0].Message.Content) == "" {
+	if len(reply.Choices) == 0 || reply.Choices[0].Message.Refusal != "" || reply.Choices[0].FinishReason != "stop" || strings.TrimSpace(reply.Choices[0].Message.Content) == "" {
 		return "", fmt.Errorf("%w: incomplete chat API response", llm.ErrUnavailable)
 	}
 	return reply.Choices[0].Message.Content, nil

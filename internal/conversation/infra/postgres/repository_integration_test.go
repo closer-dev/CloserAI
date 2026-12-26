@@ -119,6 +119,32 @@ func TestTenantIsolation(t *testing.T) {
 	require.ErrorIs(t, err, domain.ErrNotFound)
 }
 
+func TestSearchConversationCaseAndScope(t *testing.T) {
+	pool, repo := setup(t)
+	ctx := t.Context()
+	company, bot := newBot(t, pool)
+	other, _ := newBot(t, pool)
+	customer, err := repo.UpsertCustomer(ctx, domain.Customer{TenantID: company, TgUserID: 771, FirstName: "Фёдор"})
+	require.NoError(t, err)
+	c, err := repo.OpenConversation(ctx, company, bot, customer.ID)
+	require.NoError(t, err)
+	_, added, err := repo.AddMessage(ctx, company, domain.Message{ConversationID: c.ID, Sender: kernel.SenderCustomer, Text: "Доставка в Орёл", CreatedAt: time.Now()})
+	require.NoError(t, err)
+	require.True(t, added)
+	for _, query := range []string{"фёдор", "ФЁДОР", "доставка", "ОРЁЛ", "в ОрЁл"} {
+		t.Run(query, func(t *testing.T) {
+			filter := domain.Filter{Query: query, Limit: 10}
+			rows, err := repo.ListConversations(ctx, company, filter)
+			require.NoError(t, err)
+			require.Len(t, rows, 1)
+			require.Equal(t, c.ID, rows[0].ID)
+			rows, err = repo.ListConversations(ctx, other, filter)
+			require.NoError(t, err)
+			require.Empty(t, rows)
+		})
+	}
+}
+
 // Первые сообщения клиента, пришедшие одновременно, попадают в один диалог.
 func TestOpenConversationConcurrent(t *testing.T) {
 	pool, repo := setup(t)

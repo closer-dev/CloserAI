@@ -202,10 +202,10 @@ FROM conversations c JOIN customers cu ON cu.id = c.customer_id AND cu.tenant_id
 WHERE c.tenant_id = $1
   AND ($2::text = '' OR c.status = $2)
   AND ($3::uuid IS NULL OR c.bot_id = $3)
-  AND ($4::text = '' OR strpos(lower(concat_ws(' ', cu.first_name, cu.last_name,
-      cu.username, cu.tg_user_id::text)), lower($4)) > 0
+  AND ($4::text = '' OR strpos(closer_lower(concat_ws(' ', cu.first_name, cu.last_name,
+      cu.username, cu.tg_user_id::text)), closer_lower($4)) > 0
       OR EXISTS (SELECT 1 FROM messages m WHERE m.conversation_id = c.id
-                 AND strpos(lower(m.text), lower($4)) > 0))
+                 AND strpos(closer_lower(m.text), closer_lower($4)) > 0))
 ORDER BY c.last_message_at DESC, c.id
 LIMIT $6 OFFSET $5
 `

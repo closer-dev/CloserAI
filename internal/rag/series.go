@@ -201,7 +201,8 @@ func decodeReplies(raw string, n int, sources []kernel.Source) ([]kernel.ReplyPa
 			}
 			part.Sources = append(part.Sources, sources[i-1])
 		}
-		if len(part.Sources) == 0 {
+		if len(part.Sources) == 0 || hasOperatorMarker(part.Text) {
+			part.Sources = nil
 			part.Text = HandoffText
 			part.Handoff = true
 			part.Reason = "no_relevant_context"

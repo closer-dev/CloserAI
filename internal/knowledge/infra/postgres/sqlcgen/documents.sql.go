@@ -200,16 +200,17 @@ func (q *Queries) FailIndexing(ctx context.Context, arg FailIndexingParams) erro
 }
 
 const findPublishedSnippets = `-- name: FindPublishedSnippets :many
-WITH query AS (SELECT websearch_to_tsquery('russian', $3::text) AS terms)
+WITH query AS (SELECT websearch_to_tsquery('russian', closer_lower($3::text)) AS terms)
 SELECT c.id, d.title,
-       ts_headline('russian', c.content, query.terms,
-           'StartSel=[[, StopSel=]], MaxFragments=2, MinWords=18, MaxWords=42')::text AS excerpt
+       CASE WHEN char_length(c.content) <= 140 THEN c.content
+            ELSE ts_headline('russian', c.content, query.terms,
+           'StartSel=[[, StopSel=]], MaxFragments=2, MinWords=18, MaxWords=42') END::text AS excerpt
 FROM chunks c
 JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
 CROSS JOIN query
 WHERE c.tenant_id = $1 AND d.telegram_bot_id IS NULL AND d.published AND d.revision_state='active' AND d.status = 'ready'
-  AND team_document_visible(d.tenant_id,$2::uuid,d.id) AND c.tsv @@ query.terms
-ORDER BY ts_rank_cd(c.tsv, query.terms) DESC, c.id LIMIT 3
+  AND team_document_visible(d.tenant_id,$2::uuid,d.id) AND closer_terms(c.content, c.tsv) @@ query.terms
+ORDER BY ts_rank_cd(closer_terms(c.content, c.tsv), query.terms) DESC, c.id LIMIT 3
 `
 
 type FindPublishedSnippetsParams struct {
@@ -432,7 +433,8 @@ func (q *Queries) RetryDocument(ctx context.Context, arg RetryDocumentParams) (i
 
 const searchChunks = `-- name: SearchChunks :many
 WITH eligible AS MATERIALIZED (
-    SELECT c.id, c.document_id, d.title, c.section, c.content, c.chunk_index, c.tsv,
+    SELECT c.id, c.document_id, d.title, c.section, c.content, c.chunk_index,
+           closer_terms(c.content, c.tsv) AS tsv,
            (1 - (c.embedding <=> $1::vector))::double precision AS similarity
     FROM chunks c
     JOIN documents d ON d.id = c.document_id AND d.tenant_id = c.tenant_id
@@ -455,9 +457,9 @@ WITH eligible AS MATERIALIZED (
     SELECT id, row_number() OVER (ORDER BY similarity DESC, id) AS position
     FROM eligible ORDER BY similarity DESC, id LIMIT 5
 ), keyword_top AS (
-    SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $9)) DESC, id) AS position
-    FROM eligible WHERE tsv @@ websearch_to_tsquery('russian', $9)
-    ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', $9)) DESC, id LIMIT 5
+    SELECT id, row_number() OVER (ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', closer_lower($9::text))) DESC, id) AS position
+    FROM eligible WHERE tsv @@ websearch_to_tsquery('russian', closer_lower($9::text))
+    ORDER BY ts_rank_cd(tsv, websearch_to_tsquery('russian', closer_lower($9::text))) DESC, id LIMIT 5
 ), contributions AS (
     SELECT id, 1.0/(60+position) AS score FROM vector_top
     UNION ALL SELECT id, 1.0/(60+position) AS score FROM keyword_top

@@ -1,0 +1,347 @@
+{
+  "c": {
+    "passed": 405,
+    "skipped": [
+      "TestDeliveryCrashHelper",
+      "TestLiveOllama",
+      "TestSQL/mysql",
+      "TestSQL/mariadb",
+      "TestSQL/sqlserver",
+      "TestConfiguredSpeech",
+      "TestLocalTranslation"
+    ],
+    "matrices": {
+      "access": 28,
+      "model": 20,
+      "shops": 2
+    },
+    "workload": [
+      {
+        "workers": 1,
+        "series": false,
+        "count": 100,
+        "errors": 0,
+        "retries": 0,
+        "p50": "149.292µs",
+        "p95": "159.542µs"
+      },
+      {
+        "workers": 1,
+        "series": true,
+        "count": 100,
+        "errors": 0,
+        "retries": 0,
+        "p50": "225.792µs",
+        "p95": "265.083µs"
+      },
+      {
+        "workers": 5,
+        "series": false,
+        "count": 500,
+        "errors": 0,
+        "retries": 0,
+        "p50": "151.542µs",
+        "p95": "607.208µs"
+      },
+      {
+        "workers": 5,
+        "series": true,
+        "count": 500,
+        "errors": 0,
+        "retries": 0,
+        "p50": "239.167µs",
+        "p95": "965.167µs"
+      },
+      {
+        "workers": 20,
+        "series": false,
+        "count": 2000,
+        "errors": 0,
+        "retries": 0,
+        "p50": "177.458µs",
+        "p95": "1.972625ms"
+      },
+      {
+        "workers": 20,
+        "series": true,
+        "count": 2000,
+        "errors": 0,
+        "retries": 0,
+        "p50": "306.125µs",
+        "p95": "4.039209ms"
+      }
+    ],
+    "packages": {
+      "closerai/cmd/app": 51,
+      "closerai/internal/archtest": 2,
+      "closerai/internal/auth/api": 13,
+      "closerai/internal/auth/app": 31,
+      "closerai/internal/auth/domain": 1,
+      "closerai/internal/auth/infra/notify": 2,
+      "closerai/internal/auth/infra/postgres": 14,
+      "closerai/internal/auth/infra/security": 7,
+      "closerai/internal/bot/app": 9,
+      "closerai/internal/bot/domain": 4,
+      "closerai/internal/bot/infra/postgres": 2,
+      "closerai/internal/bot/infra/telegram": 3,
+      "closerai/internal/conversation/app": 30,
+      "closerai/internal/conversation/domain": 4,
+      "closerai/internal/conversation/infra/postgres": 25,
+      "closerai/internal/kernel": 1,
+      "closerai/internal/knowledge": 6,
+      "closerai/internal/knowledge/domain": 6,
+      "closerai/internal/knowledge/infra/parser": 2,
+      "closerai/internal/platform/crypto": 3,
+      "closerai/internal/platform/db": 6,
+      "closerai/internal/platform/eventbus": 3,
+      "closerai/internal/platform/httpx": 9,
+      "closerai/internal/platform/jobs": 2,
+      "closerai/internal/platform/limits": 9,
+      "closerai/internal/platform/llm": 1,
+      "closerai/internal/platform/llm/chatapi": 27,
+      "closerai/internal/platform/llm/ollama": 9,
+      "closerai/internal/platform/lookup": 10,
+      "closerai/internal/platform/mailer": 1,
+      "closerai/internal/rag": 59,
+      "closerai/internal/support": 9,
+      "closerai/internal/telegram/api": 7,
+      "closerai/internal/telegram/app": 9,
+      "closerai/internal/telegram/domain": 2,
+      "closerai/internal/telegram/infra/polling": 4,
+      "closerai/internal/telegram/infra/tgapi": 11,
+      "closerai/internal/verdict": 11
+    },
+    "start": "2026-12-26T05:15:14.533551+03:00",
+    "end": "2026-12-26T05:16:19.5063+03:00"
+  },
+  "ru": {
+    "passed": 405,
+    "skipped": [
+      "TestDeliveryCrashHelper",
+      "TestLiveOllama",
+      "TestSQL/mysql",
+      "TestSQL/mariadb",
+      "TestSQL/sqlserver",
+      "TestConfiguredSpeech",
+      "TestLocalTranslation"
+    ],
+    "matrices": {
+      "access": 28,
+      "model": 20,
+      "shops": 2
+    },
+    "workload": [
+      {
+        "workers": 1,
+        "series": false,
+        "count": 100,
+        "errors": 0,
+        "retries": 0,
+        "p50": "95.667µs",
+        "p95": "116.25µs"
+      },
+      {
+        "workers": 1,
+        "series": true,
+        "count": 100,
+        "errors": 0,
+        "retries": 0,
+        "p50": "126.291µs",
+        "p95": "154.417µs"
+      },
+      {
+        "workers": 5,
+        "series": false,
+        "count": 500,
+        "errors": 0,
+        "retries": 0,
+        "p50": "74.708µs",
+        "p95": "297.542µs"
+      },
+      {
+        "workers": 5,
+        "series": true,
+        "count": 500,
+        "errors": 0,
+        "retries": 0,
+        "p50": "100.167µs",
+        "p95": "406.208µs"
+      },
+      {
+        "workers": 20,
+        "series": false,
+        "count": 2000,
+        "errors": 0,
+        "retries": 0,
+        "p50": "69.334µs",
+        "p95": "1.11575ms"
+      },
+      {
+        "workers": 20,
+        "series": true,
+        "count": 2000,
+        "errors": 0,
+        "retries": 0,
+        "p50": "176.75µs",
+        "p95": "3.148417ms"
+      }
+    ],
+    "packages": {
+      "closerai/cmd/app": 51,
+      "closerai/internal/archtest": 2,
+      "closerai/internal/auth/api": 13,
+      "closerai/internal/auth/app": 31,
+      "closerai/internal/auth/domain": 1,
+      "closerai/internal/auth/infra/notify": 2,
+      "closerai/internal/auth/infra/postgres": 14,
+      "closerai/internal/auth/infra/security": 7,
+      "closerai/internal/bot/app": 9,
+      "closerai/internal/bot/domain": 4,
+      "closerai/internal/bot/infra/postgres": 2,
+      "closerai/internal/bot/infra/telegram": 3,
+      "closerai/internal/conversation/app": 30,
+      "closerai/internal/conversation/domain": 4,
+      "closerai/internal/conversation/infra/postgres": 25,
+      "closerai/internal/kernel": 1,
+      "closerai/internal/knowledge": 6,
+      "closerai/internal/knowledge/domain": 6,
+      "closerai/internal/knowledge/infra/parser": 2,
+      "closerai/internal/platform/crypto": 3,
+      "closerai/internal/platform/db": 6,
+      "closerai/internal/platform/eventbus": 3,
+      "closerai/internal/platform/httpx": 9,
+      "closerai/internal/platform/jobs": 2,
+      "closerai/internal/platform/limits": 9,
+      "closerai/internal/platform/llm": 1,
+      "closerai/internal/platform/llm/chatapi": 27,
+      "closerai/internal/platform/llm/ollama": 9,
+      "closerai/internal/platform/lookup": 10,
+      "closerai/internal/platform/mailer": 1,
+      "closerai/internal/rag": 59,
+      "closerai/internal/support": 9,
+      "closerai/internal/telegram/api": 7,
+      "closerai/internal/telegram/app": 9,
+      "closerai/internal/telegram/domain": 2,
+      "closerai/internal/telegram/infra/polling": 4,
+      "closerai/internal/telegram/infra/tgapi": 11,
+      "closerai/internal/verdict": 11
+    },
+    "start": "2026-12-26T05:16:21.487496+03:00",
+    "end": "2026-12-26T05:17:11.475879+03:00"
+  },
+  "race": {
+    "passed": 405,
+    "skipped": [
+      "TestDeliveryCrashHelper",
+      "TestLiveOllama",
+      "TestSQL/mysql",
+      "TestSQL/mariadb",
+      "TestSQL/sqlserver",
+      "TestConfiguredSpeech",
+      "TestLocalTranslation"
+    ],
+    "matrices": {
+      "access": 28,
+      "model": 20,
+      "shops": 2
+    },
+    "workload": [
+      {
+        "workers": 1,
+        "series": false,
+        "count": 100,
+        "errors": 0,
+        "retries": 0,
+        "p50": "2.724ms",
+        "p95": "3.570084ms"
+      },
+      {
+        "workers": 1,
+        "series": true,
+        "count": 100,
+        "errors": 0,
+        "retries": 0,
+        "p50": "3.556125ms",
+        "p95": "4.484958ms"
+      },
+      {
+        "workers": 5,
+        "series": false,
+        "count": 500,
+        "errors": 0,
+        "retries": 0,
+        "p50": "4.011459ms",
+        "p95": "5.34925ms"
+      },
+      {
+        "workers": 5,
+        "series": true,
+        "count": 500,
+        "errors": 0,
+        "retries": 0,
+        "p50": "5.524916ms",
+        "p95": "7.016208ms"
+      },
+      {
+        "workers": 20,
+        "series": false,
+        "count": 2000,
+        "errors": 0,
+        "retries": 0,
+        "p50": "10.609833ms",
+        "p95": "43.2605ms"
+      },
+      {
+        "workers": 20,
+        "series": true,
+        "count": 2000,
+        "errors": 0,
+        "retries": 0,
+        "p50": "14.12225ms",
+        "p95": "57.764042ms"
+      }
+    ],
+    "packages": {
+      "closerai/cmd/app": 51,
+      "closerai/internal/archtest": 2,
+      "closerai/internal/auth/api": 13,
+      "closerai/internal/auth/app": 31,
+      "closerai/internal/auth/domain": 1,
+      "closerai/internal/auth/infra/notify": 2,
+      "closerai/internal/auth/infra/postgres": 14,
+      "closerai/internal/auth/infra/security": 7,
+      "closerai/internal/bot/app": 9,
+      "closerai/internal/bot/domain": 4,
+      "closerai/internal/bot/infra/postgres": 2,
+      "closerai/internal/bot/infra/telegram": 3,
+      "closerai/internal/conversation/app": 30,
+      "closerai/internal/conversation/domain": 4,
+      "closerai/internal/conversation/infra/postgres": 25,
+      "closerai/internal/kernel": 1,
+      "closerai/internal/knowledge": 6,
+      "closerai/internal/knowledge/domain": 6,
+      "closerai/internal/knowledge/infra/parser": 2,
+      "closerai/internal/platform/crypto": 3,
+      "closerai/internal/platform/db": 6,
+      "closerai/internal/platform/eventbus": 3,
+      "closerai/internal/platform/httpx": 9,
+      "closerai/internal/platform/jobs": 2,
+      "closerai/internal/platform/limits": 9,
+      "closerai/internal/platform/llm": 1,
+      "closerai/internal/platform/llm/chatapi": 27,
+      "closerai/internal/platform/llm/ollama": 9,
+      "closerai/internal/platform/lookup": 10,
+      "closerai/internal/platform/mailer": 1,
+      "closerai/internal/rag": 59,
+      "closerai/internal/support": 9,
+      "closerai/internal/telegram/api": 7,
+      "closerai/internal/telegram/app": 9,
+      "closerai/internal/telegram/domain": 2,
+      "closerai/internal/telegram/infra/polling": 4,
+      "closerai/internal/telegram/infra/tgapi": 11,
+      "closerai/internal/verdict": 11
+    },
+    "start": "2026-12-26T05:11:55.407108+03:00",
+    "end": "2026-12-26T05:15:08.278098+03:00"
+  }
+}

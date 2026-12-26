@@ -140,7 +140,11 @@ func TestAccountAccessPostgresHTTP(t *testing.T) {
 	require.Equal(t, 200, request("GET", "/me", "", employeeToken, false).Code)
 
 	// Close only a second application pool: don't interrupt the shared test DB.
-	unavailable, err := db.Connect(ctx, raw)
+	// Give this independent connection its own timeout. The HTTP flow above
+	// can spend most of the setup deadline in bcrypt under the race detector.
+	reconnectCtx, reconnectCancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer reconnectCancel()
+	unavailable, err := db.Connect(reconnectCtx, raw)
 	require.NoError(t, err)
 	defer unavailable.Close()
 	svc.Users = postgres.NewUserRepository(unavailable)

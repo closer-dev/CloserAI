@@ -134,7 +134,7 @@ func (s *Service) incident(ctx context.Context, c kernel.SupportChat, text, cmd 
 		return say("Сообщу в этом чате, когда проблему устранят.", []string{"/unwatch " + id.String()}), err
 	}
 	rows, err := q.Query(ctx, `SELECT id,title,details,next_update FROM support_incidents WHERE bot_id=$1 AND resolution IS NULL AND
-	($2 OR EXISTS(SELECT FROM unnest(keywords) k WHERE strpos(lower($3),lower(trim(k)))>0 AND trim(k)<>''))
+	($2 OR EXISTS(SELECT FROM unnest(keywords) k WHERE strpos(closer_lower($3),closer_lower(trim(k)))>0 AND trim(k)<>''))
 	ORDER BY created_at DESC LIMIT 5`, c.BotID, cmd == "/incidents", text)
 	if err != nil {
 		return kernel.SupportReply{}, err

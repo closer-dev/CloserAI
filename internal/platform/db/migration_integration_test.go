@@ -103,6 +103,10 @@ func TestUpgradeFromSupport16(t *testing.T) {
 	require.True(t, shared)
 }
 
+func TestUpgradeFromPilot25(t *testing.T) {
+	testUpgrade(t, 25)
+}
+
 func TestUpgradeFromCampus20(t *testing.T) {
 	testUpgrade(t, 20)
 }
@@ -208,7 +212,13 @@ DROP TABLE pending_replies;
 	require.Equal(t, "preserved-hash", hash)
 	gotVersion, err = goose.GetDBVersionContext(ctx, sqlDB)
 	require.NoError(t, err)
-	require.EqualValues(t, 25, gotVersion)
+	require.EqualValues(t, 26, gotVersion)
+	var folded string
+	var matches bool
+	require.NoError(t, pool.QueryRow(ctx, `SELECT closer_lower('Ёж ЯНВАРЬ TEST'),
+ closer_terms('Доставка',to_tsvector('russian','Доставка')) @@ websearch_to_tsquery('russian',closer_lower('ДОСТАВКИ'))`).Scan(&folded, &matches))
+	require.Equal(t, "ёж январь test", folded)
+	require.True(t, matches)
 	for _, name := range []string{"password_resets", "resource_limits", "generation_budgets", "reply_delivery_attempts", "verdict_processing", "support_episodes", "bot_knowledge", "support_data_tools"} {
 		var present bool
 		require.NoError(t, pool.QueryRow(ctx, "SELECT to_regclass($1) IS NOT NULL", schema+"."+name).Scan(&present))

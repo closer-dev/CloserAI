@@ -102,7 +102,7 @@ func (s *Service) diagnostic(ctx context.Context, c kernel.SupportChat, text, cm
 		if cmd == "/diagnose" && len(args) == 1 {
 			code = args[0]
 		}
-		err = q.QueryRow(ctx, `SELECT title,definition FROM support_guides WHERE bot_id=$1 AND (code=$2 OR ($2='' AND EXISTS(SELECT FROM unnest(keywords) k WHERE trim(k)<>'' AND strpos(lower($3),lower(trim(k)))>0))) ORDER BY code LIMIT 1`, c.BotID, code, text).Scan(&title, &data)
+		err = q.QueryRow(ctx, `SELECT title,definition FROM support_guides WHERE bot_id=$1 AND (code=$2 OR ($2='' AND EXISTS(SELECT FROM unnest(keywords) k WHERE trim(k)<>'' AND strpos(closer_lower($3),closer_lower(trim(k)))>0))) ORDER BY code LIMIT 1`, c.BotID, code, text).Scan(&title, &data)
 		if errors.Is(err, pgx.ErrNoRows) {
 			if cmd == "/diagnose" {
 				return say("Инструкция не найдена. Откройте /diagnose."), nil
