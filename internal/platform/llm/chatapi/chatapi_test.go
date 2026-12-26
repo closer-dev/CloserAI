@@ -52,6 +52,8 @@ func TestUnavailableAndTruncatedAnswers(t *testing.T) {
 		status int
 		body   string
 	}{
+		{"refused", http.StatusUnauthorized, "denied"},
+		{"outage", http.StatusBadGateway, "unavailable"},
 		{"quota", http.StatusTooManyRequests, "sensitive upstream message"},
 		{"partial", http.StatusOK, `{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}`},
 		{"empty", http.StatusOK, `{"choices":[]}`},
@@ -68,6 +70,11 @@ func TestUnavailableAndTruncatedAnswers(t *testing.T) {
 			got, err := p.Chat(context.Background(), nil, llm.ChatOptions{})
 			require.Empty(t, got)
 			require.ErrorIs(t, err, llm.ErrUnavailable)
+			if test.name == "quota" || test.name == "outage" {
+				require.ErrorIs(t, err, llm.ErrTemporary)
+			} else {
+				require.NotErrorIs(t, err, llm.ErrTemporary)
+			}
 			require.NotContains(t, err.Error(), test.body)
 		})
 	}

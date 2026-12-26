@@ -588,6 +588,7 @@ func TestTelegramKnowledgeWorkflow(t *testing.T) {
 			return err == nil && forms == 1 && notes == 1 && inputs == 2
 		}, 10*time.Second, 50*time.Millisecond)
 	})
+ verify("operator workspace, site visitors and lifecycle",func(){suite.workspace(router)})
 }
 
 func nextTelegramEvent[T any](t *testing.T, events <-chan T) T {

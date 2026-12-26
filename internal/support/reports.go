@@ -62,6 +62,8 @@ const cohortSQL = `WITH selected AS (
  FROM selected s LEFT JOIN repeats r ON r.id=s.id AND NOT r.is_question
 )
 SELECT count(*) AS total,count(*) FILTER(WHERE mature) AS mature,
+ count(*) FILTER(WHERE reason IN ('generation_failed','search_failed')) AS technical,
+ count(*) FILTER(WHERE reason='operator_requested') AS explicit_staff,
  count(*) FILTER(WHERE mature AND topic IS NOT NULL AND confirmed IS NOT NULL AND NOT repeated AND NOT unresolved AND queued IS NULL AND taken IS NULL) AS solved,
  count(*) FILTER(WHERE NOT mature) AS observing,count(*) FILTER(WHERE confirmed IS NULL) AS unconfirmed,
  count(*) FILTER(WHERE repeated) AS repeated,count(*) FILTER(WHERE queued IS NOT NULL) AS handed,

@@ -1,4 +1,5 @@
 "use client";
+import RuleImport, { type Proposal } from "./RuleImport";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, post } from "../api/client";
@@ -31,6 +32,8 @@ type Case = {
   reviewed_at?: string;
 };
 type Draft = {
+  web_source?: string;
+  created_at: string;
   id: string;
   filename: string;
   original: string;
@@ -103,7 +106,9 @@ export default function PolicyEditor({
   documents,
   initial,
   controls,
+  proposal,
 }: {
+  proposal?: Proposal;
   base: string;
   root: string[];
   documents: { id: string; title: string; status: string }[];
@@ -123,6 +128,11 @@ export default function PolicyEditor({
       q.state.data?.some((d) => ["pending", "indexing"].includes(d.status))
         ? 1800
         : false,
+  });
+  const examples = useQuery({
+    queryKey: [...root, "examples"],
+    queryFn: () => api<string[]>(base + "/examples"),
+    enabled: !!id,
   });
   const current = drafts.data?.find((d) => d.id === id);
   const path = base + "/drafts/" + id;
@@ -173,6 +183,13 @@ export default function PolicyEditor({
   const same = checks.find((c) => c.question === question.trim());
   return (
     <>
+      <RuleImport
+        {...{ base, documents, proposal }}
+        select={(v) => {
+          select(v);
+          reset();
+        }}
+      />
       <section className="panel content-card">
         <h2>Новая версия документа</h2>
         <p>
@@ -246,6 +263,13 @@ export default function PolicyEditor({
             }}
           >
             <span>
+              {d.web_source && (
+                <small>
+                  {d.web_source} ·{" "}
+                  {new Date(d.created_at).toLocaleDateString("ru")}
+                  <br />
+                </small>
+              )}
               {d.original} → {d.filename} · {d.id.slice(0, 8)}
             </span>
             <strong>
@@ -287,6 +311,35 @@ export default function PolicyEditor({
                   " ₽"
                 : "Цена не настроена или нет истории."}
             </p>
+            {!!examples.data?.length && (
+              <details>
+                <summary>Вопросы из истории за 7 дней</summary>
+                <p>
+                  Выберите вопрос для редактирования и проверьте обезличивание
+                  до отправки модели.
+                </p>
+                {examples.data.map((v) => (
+                  <button
+                    type="button"
+                    className="revision-row"
+                    key={v}
+                    onClick={() => {
+                      setQuestion(v);
+                      setExpected("");
+                      setEditing(undefined);
+                    }}
+                  >
+                    {v}
+                  </button>
+                ))}
+              </details>
+            )}
+            {checks.some((k) => k.changed && k.verdict !== "pass") && (
+              <p role="alert" className="desk-warn">
+                Ответы изменились. Проверьте потерянные условия и новые ошибки
+                до публикации.
+              </p>
+            )}
             {!!suggestions.length && (
               <details>
                 <summary>Предложенные вопросы · {suggestions.length}</summary>

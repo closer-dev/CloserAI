@@ -72,6 +72,23 @@ func (s *Service) Get(ctx context.Context, tenantID, id uuid.UUID) (domain.Bot, 
 	return s.repo.Get(ctx, tenantID, id)
 }
 
+// CheckConnection validates the current bot without changing delivery or sending messages.
+func (s *Service) CheckConnection(ctx context.Context, tenant, id uuid.UUID) error {
+	b, err := s.Get(ctx, tenant, id)
+	if err != nil {
+		return err
+	}
+	if !b.IsActive {
+		return errors.New("bot disabled")
+	}
+	token, err := s.token(ctx, id)
+	if err != nil {
+		return err
+	}
+	_, err = s.tg.GetMe(ctx, token)
+	return err
+}
+
 type ConnectInput struct {
 	Token    string
 	Settings domain.SettingsPatch

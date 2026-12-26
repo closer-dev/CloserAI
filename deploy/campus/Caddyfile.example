@@ -1,0 +1,4 @@
+# Replace the hostname and point DNS to the reverse proxy.
+support.example.org {
+    reverse_proxy 127.0.0.1:8002
+}

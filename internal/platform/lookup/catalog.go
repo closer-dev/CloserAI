@@ -37,10 +37,11 @@ type Spec struct {
 }
 
 type Tool struct {
-	spec   Spec
-	secret string
-	hash   string
-	slots  chan struct{}
+	spec    Spec
+	secret  string
+	hash    string
+	profile string
+	slots   chan struct{}
 }
 type Catalog map[uuid.UUID][]*Tool
 
@@ -81,6 +82,7 @@ func (t *Tool) Description() Description {
 	return d
 }
 func (t *Tool) Fingerprint() string { return t.hash }
+func (t *Tool) Profile() string     { return t.profile }
 func (t *Tool) Tenant() uuid.UUID   { return t.spec.Tenant }
 
 func Load(path string) (Catalog, error) {
@@ -175,7 +177,7 @@ func compile(s Spec, secret string) (*Tool, error) {
 		return nil, ErrInvalid
 	}
 	data, _ := json.Marshal(s)
-	return &Tool{spec: s, secret: secret, hash: fmt.Sprintf("%x", sha256.Sum256(append(data, secret...))), slots: make(chan struct{}, 4)}, nil
+	return &Tool{spec: s, profile: uuid.NewString(), secret: secret, hash: fmt.Sprintf("%x", sha256.Sum256(append(data, secret...))), slots: make(chan struct{}, 4)}, nil
 }
 func identifier(s string) bool { return len(s) <= 63 && id.MatchString(s) }
 func validText(s string, n int) bool {
@@ -295,4 +297,23 @@ func (t *Tool) format(keys, row []string) (string, error) {
 		return "", ErrMissing
 	}
 	return strings.Join(lines, "\n"), nil
+}
+
+// Select restricts output columns without changing the owner/scope predicates
+// or creating a second concurrency budget for the same source.
+func (t *Tool) Select(indices []int32) (*Tool, error) {
+	if len(indices) == 0 {
+		return nil, ErrInvalid
+	}
+	copy := *t
+	copy.spec.Fields = nil
+	seen := map[int32]bool{}
+	for _, i := range indices {
+		if i < 0 || int(i) >= len(t.spec.Fields) || seen[i] {
+			return nil, ErrInvalid
+		}
+		seen[i] = true
+		copy.spec.Fields = append(copy.spec.Fields, t.spec.Fields[i])
+	}
+	return &copy, nil
 }

@@ -22,6 +22,7 @@ import (
 )
 
 type Service struct {
+	Ops           Operations
 	Tools         lookup.Catalog
 	Profile       string
 	Vendor, Model string
@@ -91,6 +92,24 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 	}
 	if c.Status != kernel.StatusBot {
 		return kernel.SupportReply{}, nil
+	}
+	if !strings.HasPrefix(cmd, "/") && !kernel.RequestsOperator(text) {
+		r, err := s.flow(ctx, c.BotID, text)
+		if err != nil {
+			return kernel.SupportReply{}, err
+		}
+		switch r.Action {
+		case "booking":
+			return s.waitCommand(ctx, c, "/wait", nil)
+		case "diagnosis":
+			return s.diagnostic(ctx, c, text, "/diagnose", nil)
+		case "order":
+			return s.orders(ctx, c, "")
+		case "staff":
+			return kernel.SupportReply{Text: "Подключаю специалиста.", Handoff: true}, nil
+		case "reply":
+			return say(r.Answer), nil
+		}
 	}
 	if cmd == "/lookup" || !strings.HasPrefix(cmd, "/") {
 		if r, err := s.prepareLookup(ctx, c, text); err != nil || r.Text != "" {
@@ -171,6 +190,11 @@ func (w *noticeWorker) Work(ctx context.Context, job *river.Job[notice]) error {
 	})
 }
 func (s *Service) noticeRelevant(ctx context.Context, bot uuid.UUID, chat int64, topic, key string) (bool, error) {
+	if topic == "task" {
+		var ok bool
+		err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS(SELECT FROM support_followups f JOIN conversations c ON c.id=f.conversation_id JOIN support_staff st ON st.bot_id=c.bot_id AND st.user_id=f.assignee JOIN users u ON u.id=f.assignee WHERE f.id=$1 AND f.done_at IS NULL AND u.is_active AND c.bot_id=$2 AND st.chat_id=$3)`, key, bot, chat).Scan(&ok)
+		return ok, err
+	}
 	if topic == "reminder" || topic == "gap_digest" {
 		var subscribed bool
 		err := s.q(ctx).QueryRow(ctx, "SELECT EXISTS(SELECT FROM support_staff s JOIN users u ON u.id=s.user_id WHERE bot_id=$1 AND chat_id=$2 AND u.is_active AND ($3='reminder' OR u.role='owner'))", bot, chat, topic).Scan(&subscribed)
@@ -221,7 +245,8 @@ type tickWorker struct {
 
 func (w *tickWorker) Work(ctx context.Context, _ *river.Job[tick]) error {
 	_, err := w.s.pool.Exec(ctx, "DELETE FROM support_speech_cache WHERE updated_at<now()-interval '1 day'")
-	return errors.Join(err, w.s.refreshCalendars(ctx), w.s.remind(ctx), w.s.digest(ctx))
+	expired := w.s.expireVisitors(ctx, nil)
+	return errors.Join(err, expired, w.s.refreshCalendars(ctx), w.s.remind(ctx), w.s.remindTasks(ctx), w.s.digest(ctx))
 }
 
 func calendarLock(ctx context.Context, q db.DBTX, id uuid.UUID) error {

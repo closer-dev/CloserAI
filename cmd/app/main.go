@@ -2,10 +2,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
 	"strings"
@@ -288,6 +290,24 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		vendor = "chatapi"
 	}
 	model := llm.Journal{Provider: p.LLM, Pool: pool, Vendor: vendor, Model: cfg.LLMChatModel}
+	var secondary string
+	if cfg.BackupURL != "" || cfg.BackupModel != "" || cfg.BackupKey != "" {
+		if cfg.LLMChatAPIURL == "" {
+			return nil, nil, errors.New("reserve requires a primary chat API")
+		}
+		backup, err := chatapi.New(cfg.BackupURL, cfg.BackupKey, cfg.BackupModel, p.LLM)
+		if err != nil {
+			return nil, nil, fmt.Errorf("reserve: %w", err)
+		}
+		u, _ := url.Parse(strings.TrimSpace(cfg.BackupURL))
+		secondary = fmt.Sprintf("%s · %s · %.12x", u.Host, strings.TrimSpace(cfg.BackupModel), sha256.Sum256([]byte(u.String())))
+		model.Backup = &llm.Journal{Provider: limits.Provider{Provider: backup, Store: p.Limits}, Pool: pool, Vendor: "chatapi", Model: cfg.BackupModel}
+		model.Approved = func(ctx context.Context, t, b uuid.UUID) bool {
+			var ok bool
+			err := pool.QueryRow(ctx, `SELECT EXISTS(SELECT FROM support_routes r JOIN bots b ON b.id=r.bot_id WHERE b.tenant_id=$1 AND b.id=$2 AND r.profile=$3)`, t, b, secondary).Scan(&ok)
+			return err == nil && ok
+		}
+	}
 	knowledgeMod := knowledge.New(pool, p.Jobs, p.LLM, cfg.LLMEmbedModel, knowledgedomain.ChunkOptions{
 		MaxRunes: cfg.RAGChunkRunes, OverlapRunes: cfg.RAGChunkOverlapRunes,
 	})
@@ -311,6 +331,8 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	features.telegram = tgMod.Service
 	supportMod := support.New(pool, p.Jobs, sender{tg: tgMod.Service}, model)
 	supportMod.Tools = tools
+	supportMod.Ops = support.Operations{ProbeBackup: model.Backup, Embed: cfg.LLMEmbedModel, Backup: secondary, Budget: cfg.GenerationDailyBudget, SMTPHost: cfg.SMTPHost, SMTPPort: cfg.SMTPPort, Telegram: botMod.Service.CheckConnection, Secure: strings.HasPrefix(cfg.PublicURL, "https://")}
+	supportMod.WidgetRoutes(r, p.Limits)
 	supportMod.Vendor, supportMod.Model = vendor, cfg.LLMChatModel
 	supportMod.Profile = fmt.Sprint(vendor, "/", cfg.LLMChatModel, "/", cfg.LLMEmbedModel, "/", rag.PromptVersion, "/", cfg.RAGContextTokens)
 	features.support = supportMod
@@ -378,7 +400,8 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	convMod.Routes(private)
 	verdictapi.Routes(private, verdictSvc)
 	private.Use(func(c *gin.Context) {
-		if c.Request.Method == http.MethodPost && c.Request.URL.Path == "/api/rag/test" {
+		endpoint := c.FullPath()
+		if endpoint == "/api/rag/test" || endpoint == "/api/support/:bot/cases/:chat/assist" || endpoint == "/api/support/:bot/check-live" || endpoint == "/api/support/:bot/tools/:code/check" || endpoint == "/api/support/:bot/cases/:chat/data/:code" {
 			id := authapi.FromContext(c)
 			for _, rule := range []struct {
 				key string

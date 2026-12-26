@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"closerai/internal/kernel"
 	"closerai/internal/platform/lookup"
@@ -49,6 +50,17 @@ func (f *supportFixture) dataTools(s *support.Service) {
 	}
 	require.Contains(t, f.ask(851, "/lookup parcel C-155"), "недоступен")
 	require.Contains(t, f.api(f.owner, "PUT", route, enable, 200), `"enabled":true`)
+	var list []struct{ Profile string }
+	require.NoError(t, json.Unmarshal([]byte(state), &list))
+	form := `{"profile":"` + list[0].Profile + `","fields":[0],"reference":"C-155"}`
+	f.api(f.operator, "POST", route+"/check", form, 403)
+	f.api(f.owner, "POST", route+"/check", form, 400)
+	_, err = f.pool.Exec(ctx, "INSERT INTO support_staff(bot_id,user_id,chat_id) VALUES($1,$2,851)", f.bot, f.owner.UserID)
+	require.NoError(t, err)
+	require.Contains(t, f.api(f.owner, "POST", route+"/check", form, 200), "SEALED-851")
+	f.api(f.owner, "PUT", route+"/approve", form, 200)
+	_, err = f.pool.Exec(ctx, "DELETE FROM support_staff WHERE bot_id=$1 AND user_id=$2", f.bot, f.owner.UserID)
+	require.NoError(t, err)
 	first := f.ask(851, "Где мой заказ №C-155?")
 	require.Contains(t, first, "SEALED-851")
 	for _, key := range []string{"private-passport", "SEALED-852", "another-shop"} {
@@ -71,7 +83,19 @@ func (f *supportFixture) dataTools(s *support.Service) {
 	require.NoError(t, err)
 	require.NotContains(t, result, "SEALED")
 	c.ChatID = 851
+	var cid string
+	require.NoError(t, f.pool.QueryRow(ctx, `UPDATE conversations SET assigned_user_id=$1,status='operator' WHERE bot_id=$2 AND customer_id=$3 AND status='bot' RETURNING id`, f.operator.UserID, f.bot, c.CustomerID).Scan(&cid))
+	dataPath := "/cases/" + cid + "/data/parcel"
+	const oneOrder = `{"reference":"C-155"}`
+	f.api(f.operator, "POST", dataPath, oneOrder, 404)
+	f.api(f.owner, "PUT", route+"/approve", strings.Replace(form, "{", `{"staff_visible":true,`, 1), 200)
+	f.api(f.owner, "POST", dataPath, oneOrder, 404)
+	require.Contains(t, f.api(f.operator, "GET", "/cases/"+cid, "", 200), "parcel")
+	require.Contains(t, f.api(f.operator, "POST", dataPath, oneOrder, 200), "SEALED-851")
 	f.api(f.owner, "PUT", route, `{"enabled":false}`, 200)
+	f.api(f.operator, "POST", dataPath, oneOrder, 404)
+	_, err = f.pool.Exec(ctx, "UPDATE conversations SET assigned_user_id=NULL,status='bot' WHERE id=$1", cid)
+	require.NoError(t, err)
 	result, err = s.ResolveLookup(ctx, c, "Проверить доставку C-155", queued.Lookup)
 	require.NoError(t, err)
 	require.Contains(t, result, "недоступен")

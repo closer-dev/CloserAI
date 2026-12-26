@@ -91,7 +91,7 @@ func (p *Provider) Chat(ctx context.Context, messages []llm.Message, opts llm.Ch
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
-		return "", fmt.Errorf("%w: chat API transport failure", llm.ErrUnavailable)
+		return "", fmt.Errorf("%w: %w: chat API transport failure", llm.ErrUnavailable, llm.ErrTemporary)
 	}
 	defer res.Body.Close()
 	var reply response
@@ -113,6 +113,10 @@ func (p *Provider) Chat(ctx context.Context, messages []llm.Message, opts llm.Ch
 	}
 	if reply.Usage != nil && opts.OnUsage != nil {
 		opts.OnUsage(*reply.Usage)
+	}
+	switch res.StatusCode {
+	case 408, 429, 500, 502, 503, 504:
+		return "", fmt.Errorf("%w: %w: chat API HTTP %d", llm.ErrUnavailable, llm.ErrTemporary, res.StatusCode)
 	}
 	if res.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("%w: chat API HTTP %d", llm.ErrUnavailable, res.StatusCode)

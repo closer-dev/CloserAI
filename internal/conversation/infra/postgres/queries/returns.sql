@@ -1,10 +1,10 @@
 -- name: CurrentReturn :one
-SELECT r.number, r.step, r.order_number, r.reason, c.status FROM return_requests r
+SELECT r.number, r.step, r.order_number, r.reason, c.status, r.stage FROM return_requests r
 JOIN conversations c ON c.id = r.conversation_id
 WHERE c.tenant_id = $1 AND c.id = $2;
 
 -- name: LastSubmittedReturn :one
-SELECT r.number, r.step, r.order_number, r.reason, c.status FROM return_requests r
+SELECT r.number, r.step, r.order_number, r.reason, c.status, r.stage FROM return_requests r
 JOIN conversations c ON c.id = r.conversation_id
 WHERE c.tenant_id = $1 AND c.bot_id = $2 AND c.customer_id = $3 AND r.step = 'submitted'
 ORDER BY r.number DESC LIMIT 1;

@@ -39,6 +39,9 @@ func (s *Service) Routes(r gin.IRouter, identity func(*gin.Context) kernel.Ident
 		c.Next()
 	})
 
+	s.operationsRoutes(g, identity, owner)
+	s.workspaceRoutes(g, identity, owner)
+	s.flowRoutes(g, owner, identity)
 	s.toolRoutes(g, identity, owner)
 	s.deskRoutes(g, identity, owner)
 	s.qualityRoutes(g, identity, owner)

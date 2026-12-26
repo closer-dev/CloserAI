@@ -127,6 +127,17 @@ func (s *Service) reviews(c *gin.Context) {
 			}
 		}
 		delete(item, "names")
+		if ratings, ok := item["ratings"].([]any); ok {
+			for _, rating := range ratings {
+				if m, ok := rating.(map[string]any); ok {
+					for _, k := range []string{"note", "suggestion"} {
+						if v, ok := m[k].(string); ok {
+							m[k] = mask(v, names)
+						}
+					}
+				}
+			}
+		}
 		for _, k := range []string{"question", "answer"} {
 			if str, ok := item[k].(string); ok {
 				item[k] = mask(str, names)

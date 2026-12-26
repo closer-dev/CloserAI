@@ -71,7 +71,11 @@ func returnStatus(form domain.ReturnRequest) string {
 	case kernel.StatusClosed:
 		state = "обращение закрыто"
 	}
-	return fmt.Sprintf("Заявка на возврат №%d · %s\nЗаказ: %s", form.Number, state, form.OrderNumber)
+	stage := kernel.ReturnLabel(form.Stage)
+	if form.Stage == "new" && form.Status == kernel.StatusOperator {
+		stage = "на проверке"
+	}
+	return fmt.Sprintf("Заявка на возврат №%d · %s\nЗаказ: %s\nДиалог — %s", form.Number, stage, form.OrderNumber, state)
 }
 
 func draftPrompt(form domain.ReturnRequest) domain.ReturnPrompt {

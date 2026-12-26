@@ -6,6 +6,7 @@ import (
 	"os"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"closerai/internal/kernel"
 	"closerai/internal/platform/db"
@@ -103,4 +104,61 @@ func TestJournal(t *testing.T) {
  FROM model_attempts WHERE model=$1 AND request_id='test-request' AND input_tokens IS NULL AND total_tokens=1200`, model).Scan(&unknown, &count))
 	require.Equal(t, 1, unknown)
 	require.Equal(t, 1, count)
+}
+
+func TestBackupConsent(t *testing.T) {
+	url := os.Getenv("TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("TEST_DATABASE_URL required")
+	}
+	ctx := context.Background()
+	pool, err := db.Connect(ctx, url)
+	require.NoError(t, err)
+	defer pool.Close()
+	require.NoError(t, db.Migrate(ctx, pool))
+	var tenant, bot uuid.UUID
+	require.NoError(t, pool.QueryRow(ctx, "INSERT INTO tenants(name) VALUES('reserve test') RETURNING id").Scan(&tenant))
+	defer pool.Exec(ctx, "DELETE FROM tenants WHERE id=$1", tenant)
+	require.NoError(t, pool.QueryRow(ctx, "INSERT INTO bots(tenant_id,tg_bot_id,username,token_enc,webhook_secret) VALUES($1,951753123,'reserve','test','reserve') RETURNING id", tenant).Scan(&bot))
+	defer pool.Exec(ctx, "DELETE FROM model_attempts WHERE bot_id=$1", bot)
+	var n int
+	backup := Journal{Vendor: "fixture", Model: "reserve", Pool: pool, Provider: Fake{ChatFunc: func(context.Context, []Message, ChatOptions) (string, error) { n++; return "one", nil }}}
+	for _, tc := range []struct {
+		name    string
+		purpose Purpose
+		failure error
+		consent int
+		want    bool
+	}{
+		{"ok", Chat, nil, 2, false}, {"refusal", Chat, ErrUnavailable, 2, false}, {"opt out", Chat, ErrTemporary, 0, false},
+		{"withdrawn", Chat, ErrTemporary, 1, false}, {"personal", Personal, ErrTemporary, 2, false},
+		{"temporary", Chat, ErrTemporary, 2, true}, {"timeout", Sandbox, context.DeadlineExceeded, 2, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			n = 0
+			left := tc.consent
+			primary := Journal{Pool: pool, Vendor: "fixture", Model: "base", Backup: &backup, PrimaryTimeout: 200 * time.Millisecond,
+				Approved: func(_ context.Context, a, b uuid.UUID) bool { left--; return left >= 0 && a == tenant && b == bot },
+				Provider: Fake{ChatFunc: func(ctx context.Context, _ []Message, _ ChatOptions) (string, error) {
+					if tc.failure == context.DeadlineExceeded {
+						<-ctx.Done()
+						return "", ctx.Err()
+					}
+					return "primary", tc.failure
+				}}}
+			text, err := primary.Chat(WithOperation(ctx, tenant, bot, tc.purpose, tc.name), nil, ChatOptions{})
+			if tc.want {
+				require.NoError(t, err)
+				require.Equal(t, "one", text)
+				require.Equal(t, 1, n)
+			} else {
+				require.ErrorIs(t, err, tc.failure)
+				require.Zero(t, n)
+			}
+		})
+	}
+	var total, retries int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*),count(fallback_reason) FROM model_attempts WHERE bot_id=$1`, bot).Scan(&total, &retries))
+	require.Equal(t, 9, total)
+	require.Equal(t, 2, retries)
 }

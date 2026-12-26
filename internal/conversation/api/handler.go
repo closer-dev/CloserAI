@@ -99,14 +99,15 @@ func Routes(r gin.IRouter, service *app.Service) {
 	}
 	r.POST("/conversations/:id/messages", withID(func(c *gin.Context, id uuid.UUID) {
 		var body struct {
-			Text string `json:"text" binding:"required"`
+			Text     string `json:"text" binding:"required"`
+			Expected int64  `json:"expected_message" binding:"min=0"`
 		}
 		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 128<<10)
 		if err := c.ShouldBindJSON(&body); err != nil {
 			httpx.BadRequest(c, err)
 			return
 		}
-		messages, err := service.SendOperator(c.Request.Context(), auth.FromContext(c), id, body.Text)
+		messages, err := service.SendChecked(c.Request.Context(), auth.FromContext(c), id, body.Text, body.Expected)
 		if err != nil {
 			if len(messages) > 0 {
 				c.JSON(http.StatusBadGateway, gin.H{"error": "отправлена только часть сообщения", "messages": messages})

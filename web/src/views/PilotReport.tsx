@@ -37,6 +37,7 @@ type Report = {
 };
 const names: Record<string, string> = {
   total: "Всего",
+  assist: "Помощник оператора",
   chat: "Ответ",
   series: "Серия",
   before: "До изменения",
@@ -187,6 +188,8 @@ export default function PilotReport({
                 "Ещё наблюдаем": s.observing,
                 "Тема неизвестна": s.unknown + " из " + s.total,
                 "Не решены": s.unresolved,
+                "Сбой поиска или генерации": s.technical,
+                "Прямая просьба о сотруднике": s.explicit_staff,
               }).map(([key, v]) => (
                 <div key={key} className="pilot-inset">
                   <small>{key}</small>

@@ -1,4 +1,4 @@
-"""Run CloserAI, local embeddings and a temporary HTTPS entrance on the campus host."""
+"""Run CloserAI, local embeddings and a fixed or temporary HTTPS entrance on the campus host."""
 
 import fcntl
 import json
@@ -61,9 +61,19 @@ def serve(root):
         run_services(root, runtime, app, settings)
 
 
+def fixed_origin(settings):
+    origin = settings.get("fixed_origin", "")
+    if origin and not re.fullmatch(r"https://(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,63}", origin):
+        raise ValueError("fixed_origin must be an HTTPS domain without a path")
+    return origin
+
+
 def run_services(root, runtime, app, settings):
+    origin = fixed_origin(settings)
     gateway = ThreadingHTTPServer(("0.0.0.0", 8000), Redirect)
-    gateway.https_origin = ""
+    gateway.https_origin = origin
+    if origin:
+        (runtime / "https-url").write_text(origin + "\n")
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())
     signal.signal(signal.SIGINT, lambda *_: stop.set())
@@ -94,7 +104,7 @@ def run_services(root, runtime, app, settings):
                     **os.environ, "OLLAMA_HOST": OLLAMA_ADDR, "OLLAMA_MODELS": str(runtime / "models"),
                     "OLLAMA_KEEP_ALIVE": "30m", "OLLAMA_NUM_PARALLEL": "1", "OLLAMA_MAX_LOADED_MODELS": "1",
                 })
-            if not running("tunnel"):
+            if not settings.get("fixed_origin") and not running("tunnel"):
                 gateway.https_origin = ""
                 (runtime / "https-url").unlink(missing_ok=True)
                 start("tunnel", [str(runtime / "cloudflared"), "tunnel", "--no-autoupdate",

@@ -45,6 +45,8 @@ type ChatOptions struct {
 
 // ErrUnavailable — модель недоступна (сервер не отвечает или модель не скачана).
 // Вызывающий код может, например, передать диалог оператору.
+var ErrTemporary = errors.New("temporary upstream failure")
+
 var ErrUnavailable = errors.New("llm: модель недоступна")
 
 // Provider — единственная точка доступа к модели.

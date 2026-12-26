@@ -83,6 +83,7 @@ type Document struct {
 	TelegramMessageID pgtype.Int8
 	IndexRetryable    bool
 	RevisionState     string
+	WebSource         pgtype.Text
 }
 
 type EmailCode struct {
@@ -114,25 +115,26 @@ type Message struct {
 }
 
 type ModelAttempt struct {
-	ID           uuid.UUID
-	TenantID     uuid.NullUUID
-	BotID        uuid.NullUUID
-	Purpose      string
-	Operation    uuid.UUID
-	Provider     string
-	Model        string
-	RequestID    pgtype.Text
-	Started      time.Time
-	ElapsedMs    pgtype.Int8
-	State        string
-	InputTokens  pgtype.Int8
-	OutputTokens pgtype.Int8
-	TotalTokens  pgtype.Int8
-	Rate         []byte
-	Cost         pgtype.Numeric
-	Estimate     pgtype.Numeric
-	Excluded     pgtype.Text
-	KeySource    pgtype.Text
+	ID             uuid.UUID
+	TenantID       uuid.NullUUID
+	BotID          uuid.NullUUID
+	Purpose        string
+	Operation      uuid.UUID
+	Provider       string
+	Model          string
+	RequestID      pgtype.Text
+	Started        time.Time
+	ElapsedMs      pgtype.Int8
+	State          string
+	InputTokens    pgtype.Int8
+	OutputTokens   pgtype.Int8
+	TotalTokens    pgtype.Int8
+	Rate           []byte
+	Cost           pgtype.Numeric
+	Estimate       pgtype.Numeric
+	Excluded       pgtype.Text
+	KeySource      pgtype.Text
+	FallbackReason pgtype.Text
 }
 
 type ModelRate struct {
@@ -186,6 +188,15 @@ type ResourceLimit struct {
 	ExpiresAt time.Time
 }
 
+type ReturnEvent struct {
+	ID        int64
+	Number    pgtype.Int8
+	Actor     uuid.NullUUID
+	Stage     string
+	Note      string
+	CreatedAt time.Time
+}
+
 type ReturnPrompt struct {
 	ConversationID uuid.UUID
 	MessageID      int64
@@ -200,6 +211,19 @@ type ReturnRequest struct {
 	Step           string
 	OrderNumber    string
 	Reason         string
+	Stage          string
+	Responsible    uuid.NullUUID
+	DueAt          *time.Time
+}
+
+type SupportAssist struct {
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Actor          uuid.NullUUID
+	MessageID      int64
+	CreatedAt      time.Time
+	Decision       pgtype.Text
+	DecidedAt      *time.Time
 }
 
 type SupportBranch struct {
@@ -225,6 +249,15 @@ type SupportCalendar struct {
 	Zone  string
 }
 
+type SupportCheck struct {
+	ID        int64
+	BotID     uuid.UUID
+	Kind      string
+	Outcome   string
+	ElapsedMs int64
+	CheckedAt time.Time
+}
+
 type SupportClaim struct {
 	Digest    []byte
 	BotID     uuid.UUID
@@ -243,12 +276,14 @@ type SupportControl struct {
 }
 
 type SupportDataTool struct {
-	TenantID    uuid.UUID
-	BotID       uuid.UUID
-	Code        string
-	Fingerprint string
-	ApprovedBy  uuid.UUID
-	ApprovedAt  time.Time
+	TenantID     uuid.UUID
+	BotID        uuid.UUID
+	Code         string
+	Fingerprint  string
+	ApprovedBy   uuid.UUID
+	ApprovedAt   time.Time
+	Selected     []int32
+	StaffVisible bool
 }
 
 type SupportDeskSetting struct {
@@ -279,6 +314,24 @@ type SupportEpisode struct {
 	Queued     *time.Time
 	Taken      *time.Time
 	Confirmed  *time.Time
+}
+
+type SupportFlow struct {
+	BotID       uuid.UUID
+	Version     int32
+	Rules       []byte
+	PublishedBy uuid.NullUUID
+	PublishedAt time.Time
+}
+
+type SupportFollowup struct {
+	ID             uuid.UUID
+	ConversationID uuid.UUID
+	Assignee       uuid.NullUUID
+	Description    string
+	DueAt          time.Time
+	DoneAt         *time.Time
+	CreatedAt      time.Time
 }
 
 type SupportGap struct {
@@ -366,6 +419,7 @@ type SupportOrder struct {
 	Expected   string
 	Revision   int64
 	CustomerID uuid.NullUUID
+	SnapshotAt *time.Time
 }
 
 type SupportPolicyCheck struct {
@@ -410,6 +464,12 @@ type SupportReview struct {
 	CreatedAt  time.Time
 }
 
+type SupportRoute struct {
+	BotID      uuid.UUID
+	Profile    string
+	ApprovedBy uuid.UUID
+}
+
 type SupportSlot struct {
 	ID         uuid.UUID
 	CalendarID uuid.UUID
@@ -443,6 +503,13 @@ type SupportTranslation struct {
 	Translated pgtype.Text
 }
 
+type SupportVisitor struct {
+	ConversationID uuid.UUID
+	PublicID       uuid.UUID
+	Ticket         []byte
+	ExpiresAt      time.Time
+}
+
 type SupportVoiceDraft struct {
 	ConversationID uuid.UUID
 	Transcript     string
@@ -456,6 +523,11 @@ type SupportWaiter struct {
 	AfterMinute int32
 	OpenedAt    time.Time
 	Active      bool
+}
+
+type SupportWidget struct {
+	BotID    uuid.UUID
+	PublicID uuid.UUID
 }
 
 type Tenant struct {

@@ -16,7 +16,7 @@ func storedReturn(row sqlcgen.CurrentReturnRow, err error) (domain.ReturnRequest
 		return domain.ReturnRequest{}, nil
 	}
 	return domain.ReturnRequest{Number: row.Number, Step: row.Step, OrderNumber: row.OrderNumber,
-		Reason: row.Reason, Status: kernel.ConversationStatus(row.Status)}, err
+		Reason: row.Reason, Stage: row.Stage, Status: kernel.ConversationStatus(row.Status)}, err
 }
 
 func (r *Repository) CurrentReturn(ctx context.Context, c domain.Conversation) (domain.ReturnRequest, error) {

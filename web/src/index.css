@@ -2,6 +2,7 @@
 @import "./auth.css";
 @import "./inbox.css";
 @import "./sections.css";
+@import "./desk.css";
 
 :root {
   color-scheme: light;

@@ -3,7 +3,16 @@ import threading
 import unittest
 from http.server import ThreadingHTTPServer
 
-from serve import Redirect
+from serve import Redirect, fixed_origin
+
+
+class FixedOriginTest(unittest.TestCase):
+    def test_domain_or_temporary_tunnel(self):
+        self.assertEqual(fixed_origin({}), "")
+        self.assertEqual(fixed_origin({"fixed_origin": "https://support.example.org"}), "https://support.example.org")
+        for value in ("http://example.org", "https://example.org/next", "https://user@example.org", "https://example.org?x"):
+            with self.assertRaises(ValueError):
+                fixed_origin({"fixed_origin": value})
 
 
 class RedirectTest(unittest.TestCase):

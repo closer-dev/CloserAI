@@ -30,7 +30,7 @@ func (q *Queries) CreateReturn(ctx context.Context, arg CreateReturnParams) (int
 }
 
 const currentReturn = `-- name: CurrentReturn :one
-SELECT r.number, r.step, r.order_number, r.reason, c.status FROM return_requests r
+SELECT r.number, r.step, r.order_number, r.reason, c.status, r.stage FROM return_requests r
 JOIN conversations c ON c.id = r.conversation_id
 WHERE c.tenant_id = $1 AND c.id = $2
 `
@@ -46,6 +46,7 @@ type CurrentReturnRow struct {
 	OrderNumber string
 	Reason      string
 	Status      string
+	Stage       string
 }
 
 func (q *Queries) CurrentReturn(ctx context.Context, arg CurrentReturnParams) (CurrentReturnRow, error) {
@@ -57,6 +58,7 @@ func (q *Queries) CurrentReturn(ctx context.Context, arg CurrentReturnParams) (C
 		&i.OrderNumber,
 		&i.Reason,
 		&i.Status,
+		&i.Stage,
 	)
 	return i, err
 }
@@ -109,7 +111,7 @@ func (q *Queries) DropReturnDraft(ctx context.Context, arg DropReturnDraftParams
 }
 
 const lastSubmittedReturn = `-- name: LastSubmittedReturn :one
-SELECT r.number, r.step, r.order_number, r.reason, c.status FROM return_requests r
+SELECT r.number, r.step, r.order_number, r.reason, c.status, r.stage FROM return_requests r
 JOIN conversations c ON c.id = r.conversation_id
 WHERE c.tenant_id = $1 AND c.bot_id = $2 AND c.customer_id = $3 AND r.step = 'submitted'
 ORDER BY r.number DESC LIMIT 1
@@ -127,6 +129,7 @@ type LastSubmittedReturnRow struct {
 	OrderNumber string
 	Reason      string
 	Status      string
+	Stage       string
 }
 
 func (q *Queries) LastSubmittedReturn(ctx context.Context, arg LastSubmittedReturnParams) (LastSubmittedReturnRow, error) {
@@ -138,6 +141,7 @@ func (q *Queries) LastSubmittedReturn(ctx context.Context, arg LastSubmittedRetu
 		&i.OrderNumber,
 		&i.Reason,
 		&i.Status,
+		&i.Stage,
 	)
 	return i, err
 }

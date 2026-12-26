@@ -6,6 +6,7 @@ import "closerai/internal/kernel"
 // order number and reason are immutable. The desk owns the conversation status.
 type ReturnRequest struct {
 	Number      int64
+	Stage       string
 	Step        string
 	OrderNumber string
 	Reason      string

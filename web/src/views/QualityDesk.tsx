@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import type { Proposal } from "./RuleImport";
 import { api, post } from "../api/client";
 import { categories } from "../components/ReviewAnswer";
 import Sources, { type Source } from "../components/Sources";
@@ -85,7 +86,8 @@ export default function QualityDesk({
   onTab,
   onSearch,
 }: Props) {
-  const [days, period] = useState("30");
+  const [days, period] = useState("7");
+  const [proposal, suggest] = useState<Proposal>();
   const [filter, setFilter] = useState("open");
   const cache = useQueryClient();
   const base = "/support/" + bot;
@@ -177,7 +179,7 @@ export default function QualityDesk({
   if (tab === "versions")
     return (
       <PolicyEditor
-        {...{ root, base, documents, initial }}
+        {...{ root, base, documents, initial, proposal }}
         controls={controls.data ?? []}
       />
     );
@@ -246,7 +248,25 @@ export default function QualityDesk({
             {r.ratings.map((v, i) => (
               <div className="pilot-inset" key={i}>
                 <strong>{categories[v.category]}</strong> {v.note}
-                {v.suggestion && <p>Предложение сотрудника — {v.suggestion}</p>}
+                {v.suggestion && (
+                  <>
+                    <p>Предложение сотрудника — {v.suggestion}</p>
+                    <button
+                      className="action-link"
+                      onClick={() => {
+                        suggest({
+                          example: r.question,
+                          text: v.suggestion,
+                          message: r.message_id,
+                          source: r.sources?.[0]?.document_id,
+                        });
+                        onTab("versions");
+                      }}
+                    >
+                      Подготовить правило
+                    </button>
+                  </>
+                )}
               </div>
             ))}
             {actions(r.question, { message_id: r.message_id })}

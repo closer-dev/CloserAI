@@ -1,4 +1,6 @@
 const paths = {
+  work: <><rect className="tint" x="3" y="4" width="18" height="17" rx="4"/><path d="M8 2v4m8-4v4M3 9h18M8 14l3 3 5-5"/></>,
+  operations: <><path className="tint" d="M3 11V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M1 12h6l3-5 4 10 3-5h6"/></>,
   messages: <>
     <path d="M8 15v1a3 3 0 0 0 3 3h5l4 2.5V19a2 2 0 0 0 2-2v-6a3 3 0 0 0-3-3h-2" />
     <path className="tint" d="M6 3.5h7a4 4 0 0 1 4 4v3a4 4 0 0 1-4 4H8L4 17v-3a4 4 0 0 1-2-3.5v-3a4 4 0 0 1 4-4Z" />

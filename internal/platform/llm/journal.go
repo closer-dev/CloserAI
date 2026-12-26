@@ -41,8 +41,12 @@ func WithOperation(ctx context.Context, tenant, bot uuid.UUID, purpose Purpose, 
 
 type Journal struct {
 	Provider
-	Pool          *pgxpool.Pool
-	Vendor, Model string
+	Pool           *pgxpool.Pool
+	Vendor, Model  string
+	Backup         *Journal
+	Approved       func(context.Context, uuid.UUID, uuid.UUID) bool
+	PrimaryTimeout time.Duration
+	fallbackReason string
 }
 
 func optional(id uuid.UUID) any {
@@ -53,6 +57,34 @@ func optional(id uuid.UUID) any {
 }
 
 func (j Journal) Chat(ctx context.Context, m []Message, o ChatOptions) (string, error) {
+	op, _ := ctx.Value(operationKey{}).(operation)
+	eligible := j.Backup != nil && j.Approved != nil && op.tenant != uuid.Nil && op.bot != uuid.Nil && (op.purpose == Chat || op.purpose == Series || op.purpose == Sandbox)
+	if !eligible || !j.Approved(ctx, op.tenant, op.bot) {
+		return j.single(ctx, m, o)
+	}
+	deadline := j.PrimaryTimeout
+	if deadline <= 0 {
+		deadline = 12 * time.Second
+	}
+	total, stop := context.WithTimeout(ctx, 2*deadline)
+	defer stop()
+	first, cancel := context.WithTimeout(total, deadline)
+	text, err := j.single(first, m, o)
+	cancel()
+	if err == nil || total.Err() != nil || (!errors.Is(err, ErrTemporary) && !errors.Is(err, context.DeadlineExceeded)) {
+		return text, err
+	}
+	if !j.Approved(total, op.tenant, op.bot) {
+		return "", err
+	}
+	next := *j.Backup
+	next.fallbackReason = "temporary"
+	if errors.Is(err, context.DeadlineExceeded) {
+		next.fallbackReason = "timeout"
+	}
+	return next.single(total, m, o)
+}
+func (j Journal) single(ctx context.Context, m []Message, o ChatOptions) (string, error) {
 	return j.observe(ctx, o, func(opts ChatOptions) (string, error) { return j.Provider.Chat(ctx, m, opts) })
 }
 
@@ -70,9 +102,9 @@ func (j Journal) observe(ctx context.Context, o ChatOptions, call func(ChatOptio
 		op = operation{purpose: "system", key: uuid.New()}
 	}
 	var id uuid.UUID
-	err := j.Pool.QueryRow(ctx, `INSERT INTO model_attempts(tenant_id,bot_id,purpose,operation,provider,model,key_source,rate)
- VALUES($1,$2,$3,$4,$5,$6,CASE $5 WHEN 'ollama' THEN 'local' WHEN 'chatapi' THEN 'platform' WHEN 'speech' THEN 'platform' WHEN 'fixture' THEN 'fixture' END,(SELECT to_jsonb(r) FROM model_rates r WHERE provider=$5 AND model=$6 AND effective<=now() ORDER BY effective DESC LIMIT 1)) RETURNING id`,
-		optional(op.tenant), optional(op.bot), string(op.purpose), op.key, j.Vendor, j.Model).Scan(&id)
+	err := j.Pool.QueryRow(ctx, `INSERT INTO model_attempts(tenant_id,bot_id,purpose,operation,provider,model,key_source,rate,fallback_reason)
+ VALUES($1,$2,$3,$4,$5,$6,CASE $5 WHEN 'ollama' THEN 'local' WHEN 'chatapi' THEN 'platform' WHEN 'speech' THEN 'platform' WHEN 'fixture' THEN 'fixture' END,(SELECT to_jsonb(r) FROM model_rates r WHERE provider=$5 AND model=$6 AND effective<=now() ORDER BY effective DESC LIMIT 1),nullif($7,'')) RETURNING id`,
+		optional(op.tenant), optional(op.bot), string(op.purpose), op.key, j.Vendor, j.Model, j.fallbackReason).Scan(&id)
 	if err != nil {
 		return "", fmt.Errorf("%w: journal unavailable", ErrUnavailable)
 	}

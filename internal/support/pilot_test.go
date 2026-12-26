@@ -53,7 +53,7 @@ func TestObservation(t *testing.T) {
 	tx, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	defer tx.Rollback(ctx)
-	_, err = tx.Exec(ctx, `CREATE TEMP TABLE support_episodes(id int,question_id int,bot_id uuid,topic text,opened timestamptz,answered timestamptz,confirmed timestamptz,queued timestamptz,taken timestamptz,unresolved bool,series bool);
+	_, err = tx.Exec(ctx, `CREATE TEMP TABLE support_episodes(id int,question_id int,bot_id uuid,topic text,opened timestamptz,answered timestamptz,confirmed timestamptz,queued timestamptz,taken timestamptz,unresolved bool,series bool,reason text);
  CREATE TEMP TABLE messages(id int,conversation_id int);CREATE TEMP TABLE conversations(id int,customer_id int);
  INSERT INTO messages VALUES(1,1),(2,2);INSERT INTO conversations VALUES(1,1),(2,1);`)
 	require.NoError(t, err)
@@ -84,10 +84,15 @@ func TestObservation(t *testing.T) {
 	_, err = tx.Exec(ctx, "UPDATE support_episodes SET confirmed=NULL")
 	require.NoError(t, err)
 	require.EqualValues(t, 0, read(now.Add(48 * time.Hour))["solved"])
-	_, err = tx.Exec(ctx, "UPDATE support_episodes SET queued=answered,unresolved=true")
+	_, err = tx.Exec(ctx, "UPDATE support_episodes SET reason='generation_failed',queued=answered,unresolved=true")
 	require.NoError(t, err)
 	stats := read(now.Add(72 * time.Hour))
 	require.EqualValues(t, stats["total"], stats["handed"])
+	require.EqualValues(t, 1, stats["technical"])
+	require.EqualValues(t, 0, stats["explicit_staff"])
+	_, err = tx.Exec(ctx, "UPDATE support_episodes SET reason='operator_requested'")
+	require.NoError(t, err)
+	require.EqualValues(t, 1, read(now)["explicit_staff"])
 	require.Nil(t, stats["single_p95"])
 	require.Equal(t, "0.0", stats["percent"])
 	require.Nil(t, read(now)["percent"])

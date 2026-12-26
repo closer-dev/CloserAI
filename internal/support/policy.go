@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -110,6 +111,20 @@ func (w *policyWorker) Work(ctx context.Context, job *river.Job[policyJob]) (wor
 }
 
 func (s *Service) policyRoutes(g *gin.RouterGroup, owner gin.HandlerFunc) {
+	g.GET("/pages", owner, func(c *gin.Context) {
+		s.list(c, `SELECT d.id::text,d.title,d.web_source,d.created_at FROM documents d JOIN bots b ON b.tenant_id=d.tenant_id WHERE b.id=$1 AND d.web_source IS NOT NULL AND d.telegram_bot_id IS NULL AND d.status='ready' AND d.revision_state='active' AND team_document_visible(b.tenant_id,b.id,d.id) ORDER BY d.created_at DESC LIMIT 100`, botID(c))
+	})
+	g.GET("/examples", owner, s.historyExamples)
+	g.GET("/policies/:id/preview", owner, func(c *gin.Context) {
+		id, err := uuid.Parse(c.Param("id"))
+		if err != nil {
+			invalid(c, "Выберите документ")
+			return
+		}
+		var text string
+		err = s.pool.QueryRow(c.Request.Context(), `SELECT (SELECT left(string_agg(content,E'\n' ORDER BY chunk_index),60000) FROM chunks WHERE document_id=d.id) FROM documents d JOIN bots b ON d.tenant_id=b.tenant_id WHERE d.id=$1 AND b.id=$2 AND d.telegram_bot_id IS NULL AND d.status='ready' AND d.revision_state='active' AND team_document_visible(b.tenant_id,b.id,d.id)`, id, botID(c)).Scan(&text)
+		reply(c, gin.H{"text": text}, err)
+	})
 	g.GET("/drafts", owner, s.listDrafts)
 	g.POST("/drafts/:id/restore", owner, s.restore)
 	g.POST("/policies/:id/drafts", owner, s.policyDraft)
@@ -119,7 +134,8 @@ func (s *Service) policyRoutes(g *gin.RouterGroup, owner gin.HandlerFunc) {
 }
 func (s *Service) policyDraft(c *gin.Context) {
 	base, err := uuid.Parse(c.Param("id"))
-	if err != nil {
+	newPage := c.Param("id") == "new"
+	if err != nil && !newPage {
 		invalid(c, "неверный документ")
 		return
 	}
@@ -148,6 +164,36 @@ func (s *Service) policyDraft(c *gin.Context) {
 		invalid(c, "файл должен содержать от 1 байта до 10 МБ")
 		return
 	}
+	source := c.PostForm("web_source")
+	if source != "" {
+		u, err := url.Parse(source)
+		if err != nil || len(source) > 512 || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			invalid(c, "Укажите HTTPS-адрес без параметров")
+			return
+		}
+	}
+	if newPage {
+		if source == "" || c.PostForm("confirm") != "publish" || !strings.HasSuffix(name, ".txt") {
+			invalid(c, "Подтвердите новый документ")
+			return
+		}
+		var id uuid.UUID
+		err = s.tx.Do(c.Request.Context(), func(ctx context.Context) error {
+			var t uuid.UUID
+			if err := s.q(ctx).QueryRow(ctx, "SELECT tenant_id FROM bots WHERE id=$1", botID(c)).Scan(&t); err != nil {
+				return err
+			}
+			var err error
+			id, err = s.UploadPolicy(ctx, t, name, name, data)
+			if err != nil {
+				return err
+			}
+			_, err = s.q(ctx).Exec(ctx, "UPDATE documents SET web_source=$1 WHERE id=$2", source, id)
+			return err
+		})
+		reply(c, gin.H{"id": id}, err)
+		return
+	}
 	var draft uuid.UUID
 	err = s.tx.Do(c.Request.Context(), func(ctx context.Context) error {
 		q := s.q(ctx)
@@ -161,10 +207,10 @@ func (s *Service) policyDraft(c *gin.Context) {
 		if err != nil {
 			return err
 		}
-		if _, err = q.Exec(ctx, "UPDATE documents SET revision_state='draft' WHERE id=$1", draft); err != nil {
+		if _, err = q.Exec(ctx, "UPDATE documents SET revision_state='draft',web_source=nullif($2,'') WHERE id=$1", draft, source); err != nil {
 			return err
 		}
-		_, err = q.Exec(ctx, "INSERT INTO support_policy_drafts VALUES($1,$2,$3)", draft, base, botID(c))
+		_, err = q.Exec(ctx, "INSERT INTO support_policy_drafts(id,base_id,bot_id) VALUES($1,$2,$3)", draft, base, botID(c))
 		if err != nil || c.PostForm("auto_check") == "false" {
 			return err
 		}
@@ -391,4 +437,28 @@ func (w *planWorker) Work(ctx context.Context, j *river.Job[policyPlan]) error {
 		return river.JobSnooze(2 * time.Second)
 	}
 	return w.s.scheduleChecks(ctx, j.Args.Bot, j.Args.Draft, nil)
+}
+
+func (s *Service) historyExamples(c *gin.Context) {
+	rows, err := s.pool.Query(c.Request.Context(), `SELECT left(m.text,500),coalesce(u.first_name,''),coalesce(u.last_name,''),coalesce(u.username,'') FROM support_episodes e JOIN messages m ON m.id=e.question_id JOIN conversations c ON m.conversation_id=c.id JOIN customers u ON u.id=c.customer_id WHERE e.bot_id=$1 AND c.bot_id=e.bot_id AND e.opened>now()-interval '7 days' AND m.sender='customer' AND left(m.text,1)<>'/' ORDER BY e.opened DESC LIMIT 200`, botID(c))
+	if err != nil {
+		reply(c, nil, err)
+		return
+	}
+	defer rows.Close()
+	seen := map[string]bool{}
+	questions := []string{}
+	for rows.Next() {
+		var text, a, b, d string
+		if err := rows.Scan(&text, &a, &b, &d); err != nil {
+			reply(c, nil, err)
+			return
+		}
+		text = mask(text, []string{a, b, d})
+		if !seen[text] && text != "[…]" && len(questions) < 30 {
+			seen[text] = true
+			questions = append(questions, text)
+		}
+	}
+	reply(c, questions, rows.Err())
 }

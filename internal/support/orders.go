@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"closerai/internal/kernel"
 	"closerai/internal/platform/httpx"
@@ -19,24 +20,25 @@ import (
 
 func (s *Service) putOrder(c *gin.Context) {
 	var v struct {
-		Status   string `json:"status" binding:"required,max=240"`
-		Tracking string `json:"tracking" binding:"max=240"`
-		Expected string `json:"expected" binding:"max=240"`
-		Revision int64  `json:"revision" binding:"min=1"`
+		Status   string     `json:"status" binding:"required,max=240"`
+		Tracking string     `json:"tracking" binding:"max=240"`
+		Expected string     `json:"expected" binding:"max=240"`
+		Snapshot *time.Time `json:"snapshot_at"`
+		Revision int64      `json:"revision" binding:"min=1"`
 	}
 	if !body(c, &v) {
 		return
 	}
 	ref := strings.TrimSpace(c.Param("ref"))
-	if len(ref) > 96 || ref == "" || strings.TrimSpace(v.Status) == "" {
+	if v.Snapshot != nil && v.Snapshot.After(time.Now()) || len(ref) > 96 || ref == "" || strings.TrimSpace(v.Status) == "" {
 		invalid(c, "укажите номер и статус заказа")
 		return
 	}
 	var id uuid.UUID
-	err := s.pool.QueryRow(c.Request.Context(), `INSERT INTO support_orders(bot_id,reference,status,tracking,expected,revision) VALUES($1,$2,$3,$4,$5,$6)
-	ON CONFLICT(bot_id,reference) DO UPDATE SET status=excluded.status,tracking=excluded.tracking,expected=excluded.expected,revision=excluded.revision
-	WHERE support_orders.revision<excluded.revision OR (support_orders.revision=excluded.revision AND (support_orders.status,support_orders.tracking,support_orders.expected)=(excluded.status,excluded.tracking,excluded.expected))
-	RETURNING id`, botID(c), ref, v.Status, v.Tracking, v.Expected, v.Revision).Scan(&id)
+	err := s.pool.QueryRow(c.Request.Context(), `INSERT INTO support_orders(bot_id,reference,status,tracking,expected,revision,snapshot_at) VALUES($1,$2,$3,$4,$5,$6,$7)
+	ON CONFLICT(bot_id,reference) DO UPDATE SET status=excluded.status,tracking=excluded.tracking,expected=excluded.expected,revision=excluded.revision,snapshot_at=excluded.snapshot_at
+	WHERE support_orders.revision<excluded.revision OR (support_orders.revision=excluded.revision AND support_orders.snapshot_at IS NOT DISTINCT FROM excluded.snapshot_at AND (support_orders.status,support_orders.tracking,support_orders.expected)=(excluded.status,excluded.tracking,excluded.expected))
+	RETURNING id`, botID(c), ref, v.Status, v.Tracking, v.Expected, v.Revision, v.Snapshot).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = httpx.NewError(409, "устаревшая или противоречивая версия заказа")
 	}
@@ -102,7 +104,7 @@ func (s *Service) Claim(ctx context.Context, c kernel.SupportChat, text string) 
 	return "/orders", err
 }
 func (s *Service) orders(ctx context.Context, c kernel.SupportChat, reference string) (kernel.SupportReply, error) {
-	rows, err := s.q(ctx).Query(ctx, "SELECT reference,status,tracking,expected FROM support_orders WHERE bot_id=$1 AND customer_id=$2 AND ($3='' OR lower(reference)=lower($3)) ORDER BY reference LIMIT 30", c.BotID, c.CustomerID, reference)
+	rows, err := s.q(ctx).Query(ctx, "SELECT reference,status,tracking,expected,snapshot_at FROM support_orders WHERE bot_id=$1 AND customer_id=$2 AND ($3='' OR lower(reference)=lower($3)) ORDER BY reference LIMIT 30", c.BotID, c.CustomerID, reference)
 	if err != nil {
 		return kernel.SupportReply{}, err
 	}
@@ -110,7 +112,8 @@ func (s *Service) orders(ctx context.Context, c kernel.SupportChat, reference st
 	var entries []string
 	for rows.Next() {
 		var ref, status, tracking, expected string
-		if err := rows.Scan(&ref, &status, &tracking, &expected); err != nil {
+		var stamp *time.Time
+		if err := rows.Scan(&ref, &status, &tracking, &expected, &stamp); err != nil {
 			return kernel.SupportReply{}, err
 		}
 		entry := fmt.Sprintf("Заказ %s · %s", ref, status)
@@ -119,6 +122,12 @@ func (s *Service) orders(ctx context.Context, c kernel.SupportChat, reference st
 		}
 		if expected != "" {
 			entry += "\nОжидается: " + expected
+		}
+		if stamp != nil {
+			entry += "\nДанные на " + stamp.UTC().Format("02.01.2006 15:04 UTC")
+			if time.Since(*stamp) > 24*time.Hour {
+				entry += ". Уточните актуальный статус у сотрудника."
+			}
 		}
 		entries = append(entries, entry)
 	}

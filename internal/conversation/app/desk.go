@@ -126,6 +126,10 @@ func (s *Service) CloseInactive(ctx context.Context, after time.Duration) error 
 }
 
 func (s *Service) SendOperator(ctx context.Context, actor kernel.Identity, id uuid.UUID, text string) ([]domain.Message, error) {
+	return s.SendChecked(ctx, actor, id, text, 0)
+}
+
+func (s *Service) SendChecked(ctx context.Context, actor kernel.Identity, id uuid.UUID, text string, expected int64) ([]domain.Message, error) {
 	text = strings.TrimSpace(text)
 	if text == "" || !utf8.ValidString(text) || strings.ContainsRune(text, 0) || utf8.RuneCountInString(text) > 16000 {
 		return nil, domain.ErrInvalidText
@@ -162,6 +166,18 @@ func (s *Service) SendOperator(ctx context.Context, actor kernel.Identity, id uu
 		}
 		if !mayManage(conv, actor) {
 			return domain.ErrForbidden
+		}
+		if expected != 0 {
+			if !conv.AssignedUserID.Valid || conv.AssignedUserID.UUID != actor.UserID {
+				return domain.ErrConflict
+			}
+			current, err := s.repo.ListMessages(ctx, actor.TenantID, id, 0, 1)
+			if err != nil {
+				return err
+			}
+			if len(current) == 0 || current[0].ID != expected {
+				return domain.ErrConflict
+			}
 		}
 		messages, deliveryErr = s.deliver(ctx, conv, kernel.SenderOperator,
 			uuid.NullUUID{UUID: actor.UserID, Valid: true}, out, nil, channel.Presentation{}, &sent)

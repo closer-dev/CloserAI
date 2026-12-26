@@ -46,6 +46,9 @@ type Config struct {
 	OllamaURL            string `env:"OLLAMA_URL" envDefault:"http://localhost:11434"`
 	LLMChatModel         string `env:"LLM_CHAT_MODEL" envDefault:"qwen2.5:3b-instruct"`
 	LLMChatAPIURL        string `env:"LLM_CHAT_API_URL"`
+	BackupURL            string `env:"LLM_BACKUP_URL"`
+	BackupKey            string `env:"LLM_BACKUP_KEY"`
+	BackupModel          string `env:"LLM_BACKUP_MODEL"`
 	LLMChatAPIKey        string `env:"LLM_CHAT_API_KEY"`
 	LLMEmbedModel        string `env:"LLM_EMBED_MODEL" envDefault:"bge-m3"`
 	RAGContextTokens     int    `env:"RAG_CONTEXT_TOKENS" envDefault:"8192"`

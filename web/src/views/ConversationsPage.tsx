@@ -1,4 +1,5 @@
 "use client";
+import CasePanel, {type Suggestion} from "./CasePanel";
 import ReviewAnswer from "../components/ReviewAnswer";
 
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -22,6 +23,7 @@ const senders = { customer: "Клиент", bot: "Бот", operator: "Специ
 interface Conversation {
   id: string;
   demo?: boolean;
+  site?: boolean;
   bot_id: string;
   username?: string;
   first_name?: string;
@@ -81,6 +83,17 @@ export default function ConversationsPage() {
   const [selection, select] = useState<Conversation | null>(null);
   const [detailOnMobile, setDetailOnMobile] = useState(false);
   const bots = useBots();
+  const [openError, setOpenError] = useState("");
+  useEffect(() => {
+    const id = new URLSearchParams(location.search).get("chat");
+    if (!id || !/^[0-9a-f-]{36}$/.test(id)) return;
+    const controller = new AbortController();
+    api<{conversation: Conversation}>("/conversations/" + id, {signal: controller.signal}).then(({conversation}) => {
+      select(conversation);
+      setDetailOnMobile(true);
+    }).catch(() => { if (!controller.signal.aborted) setOpenError("Не удалось открыть выбранный диалог"); });
+    return () => controller.abort();
+  }, []);
   useEffect(() => {
     const timer = setTimeout(() => {
       setQuery(search.trim());
@@ -151,6 +164,7 @@ export default function ConversationsPage() {
           {list.isPending && <p className="panel-feedback">Загружаем диалоги…</p>}
           {list.data?.items.length === 0 && <p className="panel-feedback">{filtered ? "По выбранным фильтрам ничего не найдено." : "Здесь появятся новые обращения."}</p>}
           <ul className="inbox-rows">
+            {openError && <li role="alert">{openError}</li>}
             {list.data?.items.map((item) => (
               <li key={item.id} data-status={item.status}>
                 <button type="button" aria-pressed={selected?.id === item.id} onClick={() => {
@@ -192,6 +206,10 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
   const me = useMe();
   const cache = useQueryClient();
   const [text, setText] = useState("");
+  const [panel, show] = useState(false);
+  const [task, setTask] = useState("");
+  const [assist, setAssist] = useState<Suggestion>();
+  const card = "/support/"+selected.bot_id+"/cases/"+selected.id;
   const [older, setOlder] = useState<Message[]>([]);
   const viewport = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -219,8 +237,15 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
     onSettled: refresh,
   });
   const send = useMutation({
-    mutationFn: (text: string) => post(path + "/messages", { text }),
-    onSuccess: () => setText(""),
+    mutationFn: (text: string) => post(path + "/messages", { text, expected_message: assist?.last }),
+    onSuccess: (_, value) => {
+      if (assist) {
+        void post(card+"/assist/"+assist.id,{decision:assist.answer.text.trim()===value?"accepted":"edited"}).catch(()=>undefined);
+        setAssist(undefined);
+      }
+      if (/напиш(у|ем)|сообщ(у|им)|позвон(ю|им)|уточн(ю|им)|свяж(усь|емся)|верн(усь|ёмся)|завтра/iu.test(value)) setTask(value);
+      setText("");
+    },
     onSettled: refresh,
   });
   const previous = useMutation({
@@ -268,15 +293,19 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           <div className="chat-tags">
             <Status value={conv?.status ?? selected.status} />
             {assignee && assigneeName && <span className="assignee-name">{assigneeName}</span>}
-            <span className="chat-channel">{selected.demo ? "Демо-диалог" : "Telegram"}</span>
+            <span className="chat-channel">{selected.site ? "Сайт" : selected.demo ? "Демо-диалог" : "Telegram"}</span>
           </div>
         </div>
-        {conv && conv.status !== "closed" && <div className="chat-actions">
+        {conv && <div className="chat-actions">
+          <button type="button" className={action} aria-haspopup="dialog" disabled={send.isPending} onClick={()=>show(true)}>Карточка и ИИ</button>
+          {conv.status !== "closed" && <>
           {conv.status !== "operator" && <button className="button button-primary" disabled={update.isPending} onClick={() => update.mutate("take")}><Headphones size={16} aria-hidden />Взять диалог</button>}
           {manage && conv.status !== "bot" && <button className={action} disabled={update.isPending} onClick={() => update.mutate("release")}><Bot size={16} aria-hidden />Вернуть боту</button>}
           {manage && <button className={action} disabled={update.isPending} onClick={() => update.mutate("close")}><CheckCheck size={16} aria-hidden />Закрыть</button>}
-        </div>}
+        </>}</div>}
       </header>
+      {panel && <CasePanel path={card} name={title(selected)} writable={mode==="write" && assignee===me.data?.id} owner={me.data?.role==="owner"} initial={text} promiseText={task}
+        close={()=>show(false)} clearTask={()=>setTask("")} insert={(s,v)=>{setAssist(s);setText(v);show(false);composer.current?.focus()}}/>}
       <div className="chat-body">
         <div className="chat-messages" ref={viewport} role="region" aria-label="История сообщений" tabIndex={0}
           onScroll={(event) => {
@@ -315,6 +344,8 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
         </button>}
       </div>
       {(chat.error || update.error || send.error || previous.error) && <p className="panel-feedback error" role="alert">{update.error instanceof ApiError && update.error.status === 409 && update.variables === "take" ? "Диалог уже взял другой оператор." : (chat.error || update.error || send.error || previous.error)?.message}</p>}
+      {task && <div className="composer-hint">Обещали клиенту ответить? <button className="desk-link" onClick={()=>show(true)}>Создать задачу</button> <button onClick={()=>setTask("")}>Пропустить</button></div>}
+      {assist && mode==="write" && <div className="composer-hint">Черновик ИИ · проверьте перед отправкой. <button className="desk-link" onClick={()=>{void post(card+"/assist/"+assist.id,{decision:"declined"}).catch(()=>undefined);setAssist(undefined);setText("")}}>Убрать черновик</button></div>}
       {mode === "take" && <p className="composer-hint">Нажмите «Взять диалог», чтобы написать клиенту из панели.</p>}
       {mode === "assigned" && <p className="composer-hint">Сообщения отправляет специалист, который ведёт диалог.</p>}
       {mode === "closed" && <p className="composer-hint">Диалог закрыт. История доступна для просмотра.</p>}
@@ -326,7 +357,7 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           goToLatest();
           send.mutate(value);
         }}>
-          <textarea ref={composer} aria-label="Ответ клиенту" placeholder={selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} readOnly={send.isPending} onChange={(event) => setText(event.target.value)} rows={1} maxLength={16000} className={control} />
+          <textarea ref={composer} aria-label="Ответ клиенту" placeholder={selected.site ? "Ответ посетителю" : selected.demo ? "Сообщение в демо-диалог" : "Сообщение в Telegram"} value={text} readOnly={send.isPending} onChange={(event) => setText(event.target.value)} rows={1} maxLength={16000} className={control} />
           <button aria-label="Отправить ответ" title="Отправить ответ" aria-busy={send.isPending} disabled={!text.trim() || send.isPending || update.isPending} className="button button-primary">
             <Send size={19} aria-hidden />
           </button>

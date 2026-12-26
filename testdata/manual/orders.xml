@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<orders updated_at="2026-12-20T08:30:00Z">
+  <order reference="DEMO-155" status="Передан в доставку" tracking="TEST-917" expected="25 декабря" revision="1"/>
+  <order reference="DEMO-156" status="Принят на складе" revision="1"/>
+</orders>

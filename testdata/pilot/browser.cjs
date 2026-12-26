@@ -4,7 +4,11 @@ const assert = require("node:assert/strict");
 const path = require("node:path");
 const base = process.argv[2];
 assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
-const file = (name) => path.resolve(__dirname, "../../tmp/" + name + ".png");
+const file = (name) =>
+  path.resolve(
+    process.env.PILOT_SCREENSHOTS || path.join(__dirname, "../../tmp"),
+    name + ".png",
+  );
 (async () => {
   const browser = await chromium.launch({
     executablePath: process.env.PILOT_CHROMIUM,
@@ -62,6 +66,35 @@ const file = (name) => path.resolve(__dirname, "../../tmp/" + name + ".png");
     await see("Проверить действующую версию");
     await snap("pilot-issues");
     await click("Обновить документ");
+    await page.route("https://shop.example/faq", (route) =>
+      route.fulfill({
+        contentType: "text/html; charset=utf-8",
+        headers: { "Access-Control-Allow-Origin": "*" },
+        body: "<nav>Меню</nav><main><p>Обмен за 12 дней</p><script>window.injected = true</script></main>",
+      }),
+    );
+    const source = page.getByText("Импорт с сайта или из текста", {
+      exact: true,
+    });
+    await source.click();
+    await page
+      .getByPlaceholder("https://shop.example/faq")
+      .fill("https://shop.example/faq");
+    await click("Загрузить страницу");
+    const imported = page.getByPlaceholder("Проверьте текст правила");
+    await page.waitForFunction(
+      () =>
+        document.querySelector(
+          'textarea[placeholder="Проверьте текст правила"]',
+        )?.value === "Обмен за 12 дней",
+    );
+    assert.equal(await imported.inputValue(), "Обмен за 12 дней");
+    assert.equal(await page.evaluate(() => window.injected), undefined);
+    await page
+      .getByLabel("Документ для сравнения")
+      .selectOption({ label: "Заменить · Север.txt" });
+    await page.getByText(/Сравнить с индексом/).waitFor();
+    await source.click();
     const upload = async (name) => {
       const document = page.locator("select[name=document]");
       await document.selectOption({ label: "Север.txt" });
@@ -163,10 +196,14 @@ const file = (name) => path.resolve(__dirname, "../../tmp/" + name + ".png");
     await page.getByText(/Ничего не выбрано/).waitFor();
     await snap("pilot-light");
     await page.goto(base + "/settings/");
-    await page.locator(".bot-picker button").filter({ hasText: "@closer_test_bot" }).click();
+    await page
+      .locator(".bot-picker button")
+      .filter({ hasText: "@closer_test_bot" })
+      .click();
     const tools = page.locator(".data-tools:visible");
     await tools.getByText("Доставка заказа", { exact: true }).waitFor();
-    await tools.getByRole("button", { name: "Включить доступ" }).click();
+    await tools.getByText("Настроить поля и проверить доступ").click();
+    await tools.getByRole("button", { name: "3. Разрешить чтение" }).click();
     await click("Разрешить чтение");
     await tools.getByRole("button", { name: "Отключить доступ" }).waitFor();
     await tools.scrollIntoViewIfNeeded();
@@ -175,10 +212,106 @@ const file = (name) => path.resolve(__dirname, "../../tmp/" + name + ".png");
     await tools.scrollIntoViewIfNeeded();
     await snap("data-tools-mobile");
     await tools.getByRole("button", { name: "Отключить доступ" }).click();
-    await tools.getByRole("button", { name: "Включить доступ" }).waitFor();
-    await page.locator(".bot-picker button").filter({ hasText: "@second_empty_bot" }).click();
+    await tools
+      .getByRole("button", { name: "Отключить доступ" })
+      .waitFor({ state: "hidden" });
+    await page
+      .locator(".bot-picker button")
+      .filter({ hasText: "@second_empty_bot" })
+      .click();
     await tools.getByText(/Инструменты пока не настроены/).waitFor();
     assert.equal(await tools.locator(".data-tool").count(), 0);
+    const chooseBot = async () =>
+      page
+        .getByLabel("Бот", { exact: true })
+        .selectOption({ label: "@closer_test_bot" });
+    await page.goto(base + "/operations/");
+    await chooseBot();
+    await see("Проверка перед показом");
+    await snap("ops-mobile");
+    await click("Сервисы");
+    await see("Филиалы");
+    await snap("services-mobile");
+    await page.setViewportSize({ width: 1360, height: 910 });
+    await click("Состояние");
+    await snap("ops");
+    await click("База и 1С");
+    await page.getByText("1С · импорт заказов из XML").click();
+    await page.locator("input[type=file]").setInputFiles({
+      name: "orders.xml",
+      mimeType: "application/xml",
+      buffer: Buffer.from(
+        '<orders updated_at="2025-01-01T10:00:00Z"><order reference="C-155" status="Готов" revision="1"/></orders>',
+      ),
+    });
+    await page.getByText(/Данные старше суток/).waitFor();
+    await click("Подтвердить импорт");
+    await click("Импортировать");
+    await see("Обработано заказов · 1");
+    await click("Каналы и сценарии");
+    await click("Магазин");
+    await page.getByPlaceholder("Пример вопроса").fill("Где моя посылка");
+    await click("Проверить");
+    await page
+      .getByRole("status")
+      .filter({ hasText: "Привязанные заказы" })
+      .waitFor();
+    await snap("flow");
+    await click("Включить виджет");
+    await click("Включить");
+    const widget = page.getByRole("link", { name: /Проверить чат/ });
+    await widget.waitFor();
+    const visitor = await browser.newPage({
+      viewport: { width: 360, height: 580 },
+    });
+    await visitor.goto(await widget.getAttribute("href"));
+    await visitor
+      .getByPlaceholder("Ваш вопрос")
+      .fill("Хочу узнать про обмен на сайте");
+    await visitor.getByRole("button", { name: "Отправить" }).click();
+    await visitor
+      .getByText(/Вопрос передан специалисту/)
+      .waitFor({ timeout: 8000 });
+    await visitor.screenshot({ path: file("visitor") });
+    await page.goto(base + "/work/");
+    await chooseBot();
+    const incoming = page
+      .locator("article")
+      .filter({ hasText: "Хочу узнать про обмен на сайте" });
+    await incoming.first().waitFor();
+    await snap("work");
+    await incoming.getByRole("link").first().click();
+    await page.getByRole("heading", { name: "Посетитель сайта" }).waitFor();
+    await click("Взять диалог");
+    await page.getByLabel("Ответ клиенту").waitFor();
+    await click("Карточка и ИИ");
+    await see("Следующий шаг");
+    await click("Предложить ответ");
+    await click("Отклонить");
+    await see("Сохранено");
+    await snap("case");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await snap("case-mobile");
+    await click("Закрыть карточку");
+    await page.getByLabel("Ответ клиенту").fill("Уточню сегодня до обеда.");
+    await click("Отправить ответ");
+    await see("Создать задачу");
+    await click("Создать задачу");
+    await page.locator("input[name=due]").last().fill("2035-02-20T10:00");
+    await click("Назначить себе");
+    await see("Сохранено");
+    await click("Закрыть карточку");
+    await visitor
+      .getByText("Уточню сегодня до обеда.")
+      .waitFor({ timeout: 8000 });
+    await visitor.close();
+    await click("Закрыть");
+    await page.goto(base + "/operations/");
+    await chooseBot();
+    await click("Каналы и сценарии");
+    await click("Отключить виджет");
+    await click("Отключить");
+    await see("Включить виджет");
     assert.deepEqual(errors, []);
     console.log("Pilot browser flow passed");
   } catch (e) {
