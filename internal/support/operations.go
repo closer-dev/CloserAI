@@ -19,6 +19,7 @@ import (
 )
 
 type Operations struct {
+	Probes                  map[string]Probe
 	ProbeBackup             *llm.Journal
 	Embed, Backup, SMTPHost string
 	SMTPPort                int
@@ -27,7 +28,7 @@ type Operations struct {
 	Telegram                func(context.Context, uuid.UUID, uuid.UUID) error
 }
 
-func revision() string {
+func Revision() string {
 	if info, ok := debug.ReadBuildInfo(); ok {
 		for _, setting := range info.Settings {
 			if setting.Key == "vcs.revision" {
@@ -48,6 +49,7 @@ func (s *Service) operationsRoutes(g *gin.RouterGroup, identity func(*gin.Contex
 		var snapshot []byte
 		err := s.pool.QueryRow(ctx, `SELECT jsonb_build_object(
    'schema',(SELECT max(version_id) FROM goose_db_version WHERE is_applied),
+   'managed_backup',(SELECT left(provisioned_in,12) FROM support_routes WHERE bot_id=$1 AND profile=$3),
    'backup_enabled', EXISTS(SELECT FROM support_routes WHERE bot_id=$1 AND profile=$3),
    'spent', coalesce((SELECT spent FROM generation_budgets WHERE tenant_id=$2 AND day=(now() AT TIME ZONE 'UTC')::date),0),
    'verified', (SELECT count(*) FROM users WHERE tenant_id=$2 AND is_active AND role='operator' AND email_verified_at IS NOT NULL),
@@ -66,7 +68,7 @@ func (s *Service) operationsRoutes(g *gin.RouterGroup, identity func(*gin.Contex
 			httpx.Fail(c, err)
 			return
 		}
-		c.JSON(200, gin.H{"snapshot": json.RawMessage(snapshot), "version": revision(), "chat": s.Model, "embed": s.Ops.Embed, "backup": s.Ops.Backup, "budget": s.Ops.Budget, "https": s.Ops.Secure, "smtp": s.Ops.SMTPHost != ""})
+		c.JSON(200, gin.H{"snapshot": json.RawMessage(snapshot), "version": Revision(), "chat": s.Model, "embed": s.Ops.Embed, "backup": s.Ops.Backup, "budget": s.Ops.Budget, "https": s.Ops.Secure, "smtp": s.Ops.SMTPHost != ""})
 	})
 	g.PUT("/backup", owner, func(c *gin.Context) {
 		var in struct {
@@ -101,7 +103,7 @@ func (s *Service) operationsRoutes(g *gin.RouterGroup, identity func(*gin.Contex
 				httpx.Fail(c, httpx.NewError(503, "Резерв не прошёл пробный запрос. Проверьте доступ и лимит."))
 				return
 			}
-			_, err = s.pool.Exec(ctx, `INSERT INTO support_routes(bot_id,profile,approved_by) VALUES($1,$2,$3) ON CONFLICT(bot_id) DO UPDATE SET profile=excluded.profile,approved_by=excluded.approved_by`, botID(c), in.Profile, identity(c).UserID)
+			_, err = s.pool.Exec(ctx, `INSERT INTO support_routes(bot_id,profile,approved_by) VALUES($1,$2,$3) ON CONFLICT(bot_id) DO UPDATE SET profile=excluded.profile,approved_by=excluded.approved_by,provisioned_in=NULL`, botID(c), in.Profile, identity(c).UserID)
 		}
 		reply(c, gin.H{"enabled": in.Profile != ""}, err)
 	})

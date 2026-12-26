@@ -132,7 +132,7 @@ func TestBackupConsent(t *testing.T) {
 	}{
 		{"ok", Chat, nil, 2, false}, {"refusal", Chat, ErrUnavailable, 2, false}, {"opt out", Chat, ErrTemporary, 0, false},
 		{"withdrawn", Chat, ErrTemporary, 1, false}, {"personal", Personal, ErrTemporary, 2, false},
-		{"temporary", Chat, ErrTemporary, 2, true}, {"timeout", Sandbox, context.DeadlineExceeded, 2, true},
+		{"assistant", "assist", ErrTemporary, 2, true}, {"temporary", Chat, ErrTemporary, 2, true}, {"timeout", Sandbox, context.DeadlineExceeded, 2, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			n = 0
@@ -159,6 +159,6 @@ func TestBackupConsent(t *testing.T) {
 	}
 	var total, retries int
 	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*),count(fallback_reason) FROM model_attempts WHERE bot_id=$1`, bot).Scan(&total, &retries))
-	require.Equal(t, 9, total)
-	require.Equal(t, 2, retries)
+	require.Equal(t, 11, total)
+	require.Equal(t, 3, retries)
 }

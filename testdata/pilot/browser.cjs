@@ -284,9 +284,19 @@ const file = (name) =>
     await page.getByRole("heading", { name: "Посетитель сайта" }).waitFor();
     await click("Взять диалог");
     await page.getByLabel("Ответ клиенту").waitFor();
-    await click("Карточка и ИИ");
+    await click("Проверить черновик");
     await see("Следующий шаг");
-    await click("Предложить ответ");
+    assert.ok(
+      (await page.getByLabel("Черновик", { exact: true }).inputValue()).trim(),
+    );
+    await page.getByText("История обращений", { exact: true }).click();
+    await page.getByPlaceholder("Поиск по переписке").fill("обмен на сайте");
+    await page
+      .locator("dialog details article")
+      .filter({ hasText: "Хочу узнать про обмен на сайте" })
+      .first()
+      .waitFor();
+    await page.getByText("История обращений", { exact: true }).click();
     await click("Отклонить");
     await see("Сохранено");
     await snap("case");
@@ -306,7 +316,27 @@ const file = (name) =>
       .waitFor({ timeout: 8000 });
     await visitor.close();
     await click("Закрыть");
+    await page.goto(base + "/tickets/");
+    await chooseBot();
+    await click("Новая заявка");
+    await page.locator("input[name=title]").fill("Согласование обмена");
+    await click("Создать заявку");
+    await page.locator("select[name=state]").selectOption("working");
+    await page.locator("textarea[name=note]").fill("Передано в магазин");
+    await click("Сохранить изменения");
+    await see("Передано в магазин");
+    await snap("tickets-mobile");
+    await page.setViewportSize({ width: 1366, height: 850 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await snap("tickets");
+    await page.goto(base + "/knowledge/");
+    await click("Самообучение");
+    await see("Темы за 30 дней");
+    await snap("learning");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await snap("learning-mobile");
     await page.goto(base + "/operations/");
+    await see("Мониторинг");
     await chooseBot();
     await click("Каналы и сценарии");
     await click("Отключить виджет");

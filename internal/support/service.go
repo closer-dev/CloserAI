@@ -135,6 +135,9 @@ func (s *Service) Handle(ctx context.Context, c kernel.SupportChat, text string)
 	if r, err := s.naturalWait(ctx, c, text); err != nil || r.Text != "" {
 		return r, err
 	}
+	if answer, err := s.learned(ctx, c.BotID, text); err != nil || answer != "" {
+		return say(answer), err
+	}
 	if orderQuestion.MatchString(text) {
 		ref := ""
 		if m := orderReference.FindStringSubmatch(text); m != nil {
@@ -190,6 +193,11 @@ func (w *noticeWorker) Work(ctx context.Context, job *river.Job[notice]) error {
 	})
 }
 func (s *Service) noticeRelevant(ctx context.Context, bot uuid.UUID, chat int64, topic, key string) (bool, error) {
+	if topic == "automation" {
+		var ok bool
+		err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS(SELECT FROM support_staff st JOIN users u ON st.user_id=u.id JOIN support_automation a ON a.bot_id=st.bot_id WHERE a.bot_id=$1 AND st.chat_id=$2 AND a.alerts AND u.role='owner' AND u.is_active)`, bot, chat).Scan(&ok)
+		return ok, err
+	}
 	if topic == "task" {
 		var ok bool
 		err := s.q(ctx).QueryRow(ctx, `SELECT EXISTS(SELECT FROM support_followups f JOIN conversations c ON c.id=f.conversation_id JOIN support_staff st ON st.bot_id=c.bot_id AND st.user_id=f.assignee JOIN users u ON u.id=f.assignee WHERE f.id=$1 AND f.done_at IS NULL AND u.is_active AND c.bot_id=$2 AND st.chat_id=$3)`, key, bot, chat).Scan(&ok)
@@ -246,7 +254,7 @@ type tickWorker struct {
 func (w *tickWorker) Work(ctx context.Context, _ *river.Job[tick]) error {
 	_, err := w.s.pool.Exec(ctx, "DELETE FROM support_speech_cache WHERE updated_at<now()-interval '1 day'")
 	expired := w.s.expireVisitors(ctx, nil)
-	return errors.Join(err, expired, w.s.refreshCalendars(ctx), w.s.remind(ctx), w.s.remindTasks(ctx), w.s.digest(ctx))
+	return errors.Join(err, expired, w.s.refreshCalendars(ctx), w.s.remind(ctx), w.s.remindTasks(ctx), w.s.digest(ctx), w.s.automate(ctx))
 }
 
 func calendarLock(ctx context.Context, q db.DBTX, id uuid.UUID) error {

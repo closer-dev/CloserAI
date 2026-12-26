@@ -46,14 +46,7 @@ type Card = {
     expected: string;
     snapshot_at: string;
   }[];
-  history: {
-    id: string;
-    summary: string;
-    status: string;
-    sentiment: string;
-    needs_followup: boolean;
-    last_message_at: string;
-  }[];
+  tickets: { number: number; title: string; state: string }[];
   request?: {
     stage: string;
     reason: string;
@@ -67,9 +60,13 @@ type Card = {
 export type Suggestion = {
   id: string;
   last: number;
+  signals?: { tone: string; urgent: boolean; repeated: boolean };
   answer: { handoff: boolean; text: string; sources?: Source[] };
 };
 type Props = {
+  auto?: Suggestion;
+  pending: boolean;
+  dismiss: () => void;
   path: string;
   name: string;
   writable: boolean;
@@ -81,6 +78,9 @@ type Props = {
   clearTask: () => void;
 };
 export default function CasePanel({
+  auto,
+  pending,
+  dismiss,
   path,
   name,
   writable,
@@ -91,6 +91,7 @@ export default function CasePanel({
   close,
   clearTask,
 }: Props) {
+  const tickets = "/tickets/?bot=" + path.split("/")[2];
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const el = ref.current!;
@@ -103,6 +104,13 @@ export default function CasePanel({
     [lang, language] = useState("en"),
     [task, describe] = useState(promiseText.slice(0, 500));
   const [suggestion, setSuggestion] = useState<Suggestion>();
+  const touched = useRef(false);
+  useEffect(() => {
+    if (auto && !initial && !touched.current) {
+      setSuggestion(auto);
+      write(auto.answer.text);
+    }
+  }, [auto, initial]);
   const card = useQuery({
     queryKey: ["card", path],
     queryFn: () => api<Card>(path),
@@ -125,7 +133,9 @@ export default function CasePanel({
       }
       setTranslation("");
       setSuggestion(result);
-      if (!result.answer.handoff) write(result.answer.text);
+      touched.current = true;
+      dismiss();
+      write(result.answer.text);
     },
   });
   const save = useMutation({
@@ -137,6 +147,8 @@ export default function CasePanel({
         clearTask();
       }
       if (v.to.startsWith("assist/")) {
+        touched.current = true;
+        dismiss();
         setSuggestion(undefined);
         write(initial);
         setTranslation("");
@@ -210,21 +222,25 @@ export default function CasePanel({
               {data.tools.map((code) => (
                 <LiveSource key={code} path={path} code={code} />
               ))}
-              <details>
-                <summary>История обращений</summary>
-                {data.history.map((h) => (
-                  <article key={h.id}>
-                    <a className="desk-link" href={"/?chat=" + h.id}>
-                      {date(h.last_message_at)} ·{" "}
-                      {h.status === "closed" ? "Закрыто" : "В работе"}
-                    </a>
-                    <p>
-                      {h.summary} {h.sentiment}{" "}
-                      {h.needs_followup && "· связаться повторно"}
-                    </p>
-                  </article>
-                ))}
-              </details>
+              <CustomerHistory path={path} />
+              <div className="desk-line">
+                <strong>Заявки</strong>
+                <a
+                  className="desk-link"
+                  href={tickets + "&chat=" + path.split("/")[4]}
+                >
+                  Создать заявку
+                </a>
+              </div>
+              {data.tickets.map((t) => (
+                <a
+                  key={t.number}
+                  className="desk-link"
+                  href={tickets + "&ticket=" + t.number}
+                >
+                  № {t.number} · {t.title}
+                </a>
+              ))}
             </section>
             {writable && (
               <section className="desk-box panel">
@@ -238,7 +254,7 @@ export default function CasePanel({
                 <div className="desk-line">
                   <button
                     className={secondary}
-                    disabled={busy}
+                    disabled={busy || pending}
                     onClick={() => edit.mutate("draft")}
                   >
                     Предложить ответ
@@ -257,6 +273,14 @@ export default function CasePanel({
                     </button>
                   ))}
                 </div>
+                {pending && <small role="status">Готовлю черновик…</small>}
+                {suggestion?.signals?.tone && (
+                  <strong>
+                    {suggestion.signals.tone}{" "}
+                    {suggestion.signals.urgent && " · Срочно"}{" "}
+                    {suggestion.signals.repeated && " · Повторное обращение"}
+                  </strong>
+                )}
                 {suggestion?.answer.handoff && (
                   <p>
                     Для ответа не хватает подтверждённых данных. Уточните их у
@@ -273,6 +297,7 @@ export default function CasePanel({
                   value={draft}
                   maxLength={3000}
                   onChange={(e) => {
+                    touched.current = true;
                     write(e.target.value);
                     setTranslation("");
                   }}
@@ -331,9 +356,7 @@ export default function CasePanel({
                     </button>
                     <button
                       className={primary}
-                      disabled={
-                        busy || !draft.trim() || suggestion.answer.handoff
-                      }
+                      disabled={busy || !draft.trim()}
                       onClick={() => insert(suggestion, draft)}
                     >
                       Вставить в ответ
@@ -550,6 +573,77 @@ function LiveSource({ path, code }: { path: string; code: string }) {
               : "Источник недоступен"}
         </p>
       )}
+    </details>
+  );
+}
+
+type HistoryItem = {
+  id: string;
+  summary: string;
+  excerpt: string;
+  last_message_at: string;
+  status: string;
+  needs_followup: boolean;
+  sentiment: string;
+};
+function CustomerHistory({ path }: { path: string }) {
+  const [open, toggle] = useState(false),
+    [q, search] = useState(""),
+    [offset, move] = useState(0);
+  const result = useQuery({
+    queryKey: ["history", path, q, offset],
+    queryFn: ({ signal }) =>
+      api<HistoryItem[]>(
+        path + "/history?" + new URLSearchParams({ q, offset: String(offset) }),
+        { signal },
+      ),
+    enabled: open,
+  });
+  const list = result.data ?? [];
+  return (
+    <details onToggle={(e) => toggle(e.currentTarget.open)}>
+      <summary>История обращений</summary>
+      <input
+        className="control"
+        placeholder="Поиск по переписке"
+        maxLength={120}
+        value={q}
+        onChange={(e) => {
+          search(e.target.value);
+          move(0);
+        }}
+      />
+      <Feedback error={result.error} />
+      {result.isFetching ? (
+        <p>Поиск…</p>
+      ) : (
+        list.length === 0 && <p>Нет совпадений</p>
+      )}
+      {list.slice(0, 20).map((h) => (
+        <article key={h.id}>
+          <a className="desk-link" href={"/?chat=" + h.id}>
+            {date(h.last_message_at)} ·{" "}
+            {h.status === "closed" ? "Закрыто" : "В работе"}
+          </a>
+          <p>{h.excerpt}</p>
+          <small>
+            {h.summary} {h.sentiment}{" "}
+            {h.needs_followup && "· связаться повторно"}
+          </small>
+        </article>
+      ))}
+      <div className="desk-line">
+        {offset > 0 && (
+          <button className={secondary} onClick={() => move(offset - 20)}>
+            Назад
+          </button>
+        )}
+        {list.length > 20 && (
+          <button className={secondary} onClick={() => move(offset + 20)}>
+            Дальше
+          </button>
+        )}
+      </div>
     </details>
   );
 }

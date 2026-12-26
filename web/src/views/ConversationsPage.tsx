@@ -260,6 +260,15 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
   const messages = useMemo(() => mergeMessages(older, chat.data?.messages ?? []), [older, chat.data?.messages]);
   const canLoadOlder = previous.data ? previous.data.messages.length === 100 : chat.data?.messages.length === 100;
   const latest = messages.at(-1)?.id;
+  const [dismissed,dismiss] = useState<number>();
+  const lastPublic = messages.filter(m=>m.sender!=="system").at(-1);
+  const suggest = mode==="write" && !!assignee && assignee===me.data?.id && !!latest && dismissed!==latest && !!lastPublic && lastPublic.sender!=="operator" && !assist;
+  const auto = useQuery({
+    queryKey:["auto-assist",card,latest,assignee],
+    queryFn:()=>post<Suggestion>(card+"/assist",{action:"draft",expected:latest}),
+    enabled:suggest, retry:false, staleTime:Infinity, refetchOnWindowFocus:false,
+  });
+  const ready = suggest && auto.data?.last===latest ? auto.data : undefined;
 
   useLayoutEffect(() => {
     const node = viewport.current;
@@ -304,8 +313,8 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
           {manage && <button className={action} disabled={update.isPending} onClick={() => update.mutate("close")}><CheckCheck size={16} aria-hidden />Закрыть</button>}
         </>}</div>}
       </header>
-      {panel && <CasePanel path={card} name={title(selected)} writable={mode==="write" && assignee===me.data?.id} owner={me.data?.role==="owner"} initial={text} promiseText={task}
-        close={()=>show(false)} clearTask={()=>setTask("")} insert={(s,v)=>{setAssist(s);setText(v);show(false);composer.current?.focus()}}/>}
+      {panel && <CasePanel auto={ready} pending={auto.isFetching} dismiss={()=>dismiss(latest)} path={card} name={title(selected)} writable={mode==="write" && assignee===me.data?.id} owner={me.data?.role==="owner"} initial={text} promiseText={task}
+        close={()=>show(false)} clearTask={()=>setTask("")} insert={(s,v)=>{dismiss(latest);setAssist(s);setText(v);show(false);composer.current?.focus()}}/>}
       <div className="chat-body">
         <div className="chat-messages" ref={viewport} role="region" aria-label="История сообщений" tabIndex={0}
           onScroll={(event) => {
@@ -344,6 +353,7 @@ function Chat({ selected, mobileOpen, onBack }: { selected: Conversation; mobile
         </button>}
       </div>
       {(chat.error || update.error || send.error || previous.error) && <p className="panel-feedback error" role="alert">{update.error instanceof ApiError && update.error.status === 409 && update.variables === "take" ? "Диалог уже взял другой оператор." : (chat.error || update.error || send.error || previous.error)?.message}</p>}
+      {suggest && !text && <div role="status" className="composer-hint">{ready ? <><span>{ready.signals?.tone} · </span><button className="desk-link" onClick={()=>show(true)}>Проверить черновик</button></> : auto.error ? "Черновик недоступен. Повторите в карточке клиента." : "Готовлю черновик…"}</div>}
       {task && <div className="composer-hint">Обещали клиенту ответить? <button className="desk-link" onClick={()=>show(true)}>Создать задачу</button> <button onClick={()=>setTask("")}>Пропустить</button></div>}
       {assist && mode==="write" && <div className="composer-hint">Черновик ИИ · проверьте перед отправкой. <button className="desk-link" onClick={()=>{void post(card+"/assist/"+assist.id,{decision:"declined"}).catch(()=>undefined);setAssist(undefined);setText("")}}>Убрать черновик</button></div>}
       {mode === "take" && <p className="composer-hint">Нажмите «Взять диалог», чтобы написать клиенту из панели.</p>}

@@ -16,7 +16,7 @@ export function SessionStatus({ children = "Открываем CloserAI…" }: {
 
 export function useReturnPath() {
   const path = useSearchParams().get("next");
-  const knownRoutes = ["/work", "/operations", "/knowledge", "/settings", "/team", "/account"];
+  const knownRoutes = ["/tickets", "/work", "/operations", "/knowledge", "/settings", "/team", "/account"];
   const normalized = path?.replace(/\/$/, "") ?? "";
   return knownRoutes.includes(normalized) ? normalized + "/" : "/";
 }

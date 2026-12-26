@@ -58,7 +58,7 @@ func optional(id uuid.UUID) any {
 
 func (j Journal) Chat(ctx context.Context, m []Message, o ChatOptions) (string, error) {
 	op, _ := ctx.Value(operationKey{}).(operation)
-	eligible := j.Backup != nil && j.Approved != nil && op.tenant != uuid.Nil && op.bot != uuid.Nil && (op.purpose == Chat || op.purpose == Series || op.purpose == Sandbox)
+	eligible := j.Backup != nil && j.Approved != nil && op.tenant != uuid.Nil && op.bot != uuid.Nil && (op.purpose == Chat || op.purpose == Series || op.purpose == Sandbox || op.purpose == "assist")
 	if !eligible || !j.Approved(ctx, op.tenant, op.bot) {
 		return j.single(ctx, m, o)
 	}

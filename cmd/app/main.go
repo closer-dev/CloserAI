@@ -239,6 +239,15 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	}
 	r.Use(gin.Logger(), gin.Recovery())
 
+	r.GET("/version", func(c *gin.Context) {
+		var schema int64
+		if err := pool.QueryRow(c.Request.Context(), "SELECT max(version_id) FROM goose_db_version WHERE is_applied").Scan(&schema); err != nil {
+			c.Status(503)
+			return
+		}
+		c.Header("Cache-Control", "no-store")
+		c.JSON(200, gin.H{"version": support.Revision(), "schema": schema})
+	})
 	r.GET("/healthz", func(c *gin.Context) {
 		if err := pool.Ping(c.Request.Context()); err != nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "db unavailable"})
@@ -332,6 +341,19 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 	supportMod := support.New(pool, p.Jobs, sender{tg: tgMod.Service}, model)
 	supportMod.Tools = tools
 	supportMod.Ops = support.Operations{ProbeBackup: model.Backup, Embed: cfg.LLMEmbedModel, Backup: secondary, Budget: cfg.GenerationDailyBudget, SMTPHost: cfg.SMTPHost, SMTPPort: cfg.SMTPPort, Telegram: botMod.Service.CheckConnection, Secure: strings.HasPrefix(cfg.PublicURL, "https://")}
+	if cfg.OllamaURL != "" {
+		probes := map[string]support.Probe{"ollama": support.HTTPProbe(cfg.OllamaURL, "", "")}
+		if cfg.SpeechURL != "" {
+			probes["speech"] = support.HTTPProbe(cfg.SpeechURL, "", "")
+		}
+		if cfg.LLMChatAPIURL != "" {
+			probes["primary_api"] = support.HTTPProbe(cfg.LLMChatAPIURL, cfg.LLMChatAPIKey, cfg.LLMChatModel)
+		}
+		if cfg.BackupURL != "" {
+			probes["backup_api"] = support.HTTPProbe(cfg.BackupURL, cfg.BackupKey, cfg.BackupModel)
+		}
+		supportMod.Ops.Probes = probes
+	}
 	supportMod.WidgetRoutes(r, p.Limits)
 	supportMod.Vendor, supportMod.Model = vendor, cfg.LLMChatModel
 	supportMod.Profile = fmt.Sprint(vendor, "/", cfg.LLMChatModel, "/", cfg.LLMEmbedModel, "/", rag.PromptVersion, "/", cfg.RAGContextTokens)
@@ -345,7 +367,12 @@ func newRouter(cfg config.Config, p *platform) (*gin.Engine, *modules, error) {
 		if err != nil {
 			return support.PolicyAnswer{}, err
 		}
-		r, err := ragService.Answer(ctx, rag.Request{TenantID: tenant, Scope: kernel.KnowledgeScope{Audience: bot, PreviewDocument: doc}, SystemPrompt: b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold), Question: question})
+		style := support.OperatorContext(ctx)
+		var history []rag.Turn
+		for _, h := range style.History {
+			history = append(history, rag.Turn{Role: h.Role, Text: h.Text})
+		}
+		r, err := ragService.Answer(ctx, rag.Request{TenantID: tenant, Scope: kernel.KnowledgeScope{Audience: bot, PreviewDocument: doc}, History: history, SystemPrompt: style.Instruction + b.Settings.SystemPrompt, Threshold: float64(b.Settings.HandoffThreshold), Question: question})
 		if err != nil {
 			return support.PolicyAnswer{}, err
 		}

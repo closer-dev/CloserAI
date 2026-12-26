@@ -336,3 +336,34 @@ details.desk-box {
     padding: 12px;
   }
 }
+
+.ticket-row {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 10px;
+  border-radius: 12px;
+  font: inherit;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.ticket-row:hover, .ticket-row[aria-pressed=true] {
+  background: color-mix(in srgb, var(--ink) 7%, transparent);
+}
+
+.desk-box label:has(> input[type="checkbox"]) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+.desk-box input[type="checkbox"] {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+}

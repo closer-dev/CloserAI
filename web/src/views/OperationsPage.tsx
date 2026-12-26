@@ -1,4 +1,5 @@
 "use client";
+import Automation from "./Automation";
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Activity, ShieldCheck, ArrowUpRight } from "lucide-react";
@@ -17,6 +18,7 @@ type Probe = {
 export type Snapshot = {
   schema: number;
   backup_enabled: boolean;
+  managed_backup?: string;
   spent: number;
   verified: number;
   docs: number;
@@ -54,6 +56,11 @@ type Info = {
   snapshot: Snapshot;
 };
 const names: Record<string, string> = {
+  postgres: "PostgreSQL",
+  ollama: "Ollama",
+  speech: "Распознавание речи",
+  primary_api: "Основная модель · API",
+  backup_api: "Резервная модель · API",
   telegram: "Telegram API",
   smtp_tcp: "SMTP · соединение",
   backup: "Резерв",
@@ -121,6 +128,7 @@ function System({ bot }: { bot: string }) {
       <Feedback error={info.error || config.error} />
       {tab === 0 && (
         <>
+          <Automation bot={bot} />
           <div className="desk-stats">
             {[
               ["Версия приложения", i.version],
@@ -286,6 +294,11 @@ function System({ bot }: { bot: string }) {
                     <strong>
                       {s.backup_enabled ? "Переключение включено" : "Выключено"}
                     </strong>
+                    {s.managed_backup && (
+                      <small>
+                        Подключено при развёртывании · {s.managed_backup}
+                      </small>
+                    )}
                     {s.backup_enabled ? (
                       <button
                         className={secondary}

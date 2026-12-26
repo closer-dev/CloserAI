@@ -1,5 +1,6 @@
 "use client";
 
+import Automation from "./Automation";
 import KnowledgeScope, { useScope } from "../components/KnowledgeScope";
 import QualityDesk, { reason } from "./QualityDesk";
 import { useState } from "react";
@@ -101,7 +102,7 @@ export default function KnowledgePage() {
   const visible = (doc: Document) => scope.data && (!scope.data.dedicated || scope.data.documents.includes(doc.id));
   const tabs = {
     documents: "Документы", test: "Проверка ответа", issues: "Что исправить",
-    versions: "Версии", report: "Итоги и расходы", scope: "Доступ",
+    learning:"Самообучение", versions: "Версии", report: "Итоги и расходы", scope: "Доступ",
   };
   const matches = documents.data?.filter((doc) =>
     [doc.title, doc.filename].some((value) => value.toLowerCase().includes(query.trim().toLowerCase())),
@@ -143,7 +144,7 @@ export default function KnowledgePage() {
           {scope.error && <p className="error">{scope.error.message}</p>}
           {!selected ? (
             <a className="action-link" href="/settings/">Подключить бота</a>
-          ) : tab === "scope" ? (
+          ) : tab === "learning" ? <Automation key={selected} bot={selected} learning /> : tab === "scope" ? (
             scope.data && <KnowledgeScope tenant={tenant} bot={selected} key={selected} value={scope.data} documents={documents.data ?? []} />
           ) : (
             <QualityDesk key={tenant + selected} tenant={tenant} bot={selected} tab={tab}

@@ -18,7 +18,7 @@ func (f *supportFixture) workspace(router http.Handler) {
 	t, ctx := f.t, context.Background()
 	f.api(f.operator, "GET", "/operations", "", 403)
 	f.api(f.other, "GET", "/work", "", 404)
-	require.Contains(t, f.api(f.owner, "GET", "/operations", "", 200), `"schema":27`)
+	require.Contains(t, f.api(f.owner, "GET", "/operations", "", 200), `"schema":28`)
 	f.api(f.owner, "PUT", "/backup", `{"profile":"untrusted"}`, 400)
 	f.api(f.owner, "POST", "/check-live", `{"question":"Сколько стоит доставка?","expected":"349"}`, 200)
 	f.api(f.owner, "GET", "/examples", "", 200)
@@ -122,4 +122,5 @@ func (f *supportFixture) workspace(router http.Handler) {
 	var n int
 	require.NoError(t, f.pool.QueryRow(ctx, `SELECT count(*) FROM documents WHERE tenant_id=$1 AND web_source='https://shop.example/returns'`, f.owner.TenantID).Scan(&n))
 	require.Equal(t, 1, n)
+	f.pilotCompletion()
 }

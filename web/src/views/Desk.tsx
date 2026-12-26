@@ -51,7 +51,11 @@ export function Desk({
   children: (bot: string) => ReactNode;
 }) {
   const bots = useBots(),
-    [id, choose] = useState("");
+    [id, choose] = useState(() =>
+      typeof location === "undefined"
+        ? ""
+        : new URLSearchParams(location.search).get("bot") || "",
+    );
   const bot = bots.data?.find((b) => b.id === id) ?? bots.data?.[0];
   return (
     <main className="page-wrap desk">

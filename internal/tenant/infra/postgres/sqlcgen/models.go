@@ -226,6 +226,15 @@ type SupportAssist struct {
 	DecidedAt      *time.Time
 }
 
+type SupportAutomation struct {
+	BotID     uuid.UUID
+	Learning  bool
+	Alerts    bool
+	Since     time.Time
+	LearnedAt *time.Time
+	ProbedAt  *time.Time
+}
+
 type SupportBranch struct {
 	ID      uuid.UUID
 	BotID   uuid.UUID
@@ -314,6 +323,17 @@ type SupportEpisode struct {
 	Queued     *time.Time
 	Taken      *time.Time
 	Confirmed  *time.Time
+}
+
+type SupportFaq struct {
+	BotID       uuid.UUID
+	Topic       string
+	Question    string
+	Answer      string
+	Votes       int32
+	State       string
+	PublishedAt time.Time
+	RemovedAt   *time.Time
 }
 
 type SupportFlow struct {
@@ -465,9 +485,18 @@ type SupportReview struct {
 }
 
 type SupportRoute struct {
-	BotID      uuid.UUID
-	Profile    string
-	ApprovedBy uuid.UUID
+	BotID         uuid.UUID
+	Profile       string
+	ApprovedBy    uuid.NullUUID
+	ProvisionedIn pgtype.Text
+}
+
+type SupportSignal struct {
+	ID        int64
+	BotID     uuid.UUID
+	Kind      string
+	Body      string
+	CreatedAt time.Time
 }
 
 type SupportSlot struct {
@@ -497,6 +526,35 @@ type SupportSubscriber struct {
 	CustomerID uuid.UUID
 }
 
+type SupportTicket struct {
+	Number         int64
+	BotID          uuid.UUID
+	ConversationID uuid.NullUUID
+	Title          string
+	Details        string
+	Category       string
+	Priority       string
+	State          string
+	Author         uuid.NullUUID
+	Assignee       uuid.NullUUID
+	DueAt          *time.Time
+	CreatedAt      time.Time
+	UpdatedAt      time.Time
+	Version        int32
+}
+
+type SupportTicketEvent struct {
+	Ticket    int64
+	Version   int32
+	Actor     uuid.NullUUID
+	State     string
+	Assignee  uuid.NullUUID
+	Priority  string
+	DueAt     *time.Time
+	Note      string
+	CreatedAt time.Time
+}
+
 type SupportTranslation struct {
 	MessageID  int64
 	Language   string
@@ -514,6 +572,14 @@ type SupportVoiceDraft struct {
 	ConversationID uuid.UUID
 	Transcript     string
 	Editing        bool
+}
+
+type SupportVote struct {
+	BotID      uuid.UUID
+	Topic      string
+	CustomerID uuid.UUID
+	Answer     string
+	AnsweredAt time.Time
 }
 
 type SupportWaiter struct {

@@ -12,6 +12,7 @@ import NavIcon from "./NavIcon";
 const nav = [
   { href: "/", label: "Диалоги", icon: "messages" },
   { href: "/work/", label: "Очередь", icon: "work" },
+  { href: "/tickets/", label: "Заявки", icon: "tickets" },
   { href: "/knowledge/", label: "База знаний", icon: "knowledge" },
   { href: "/settings/", label: "Боты", icon: "bot", ownerOnly: true },
   { href: "/operations/", label: "Система", icon: "operations", ownerOnly: true },

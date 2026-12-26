@@ -113,6 +113,16 @@ func (s *Service) WidgetRoutes(r gin.IRouter, store *limits.Store) {
 				if err != nil {
 					return err
 				}
+				if rule.Action == "" {
+					learned, err := s.learned(ctx, b, in.Text)
+					if err != nil {
+						return err
+					}
+					if learned != "" {
+						rule.Action = "reply"
+						rule.Answer = learned
+					}
+				}
 				answer := rule.Answer
 				if rule.Action != "reply" {
 					state = "waiting_operator"

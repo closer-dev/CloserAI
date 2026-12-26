@@ -65,6 +65,7 @@ func (s *Service) workspaceRoutes(g *gin.RouterGroup, identity func(*gin.Context
 		c.Set("case", id)
 	})
 	group.GET("", func(c *gin.Context) { s.caseCard(c, identity(c)) })
+	group.GET("/history", s.customerHistory)
 	group.POST("/data/:code", func(c *gin.Context) { s.staffData(c, identity(c)) })
 	group.POST("/assist", func(c *gin.Context) { s.assist(c, identity(c)) })
 	group.POST("/assist/:draft", func(c *gin.Context) {
@@ -123,7 +124,7 @@ func (s *Service) caseCard(c *gin.Context, u kernel.Identity) {
  'site',exists(SELECT FROM support_visitors WHERE conversation_id=c.id),
  'tools',(SELECT coalesce(jsonb_agg(a.code),'[]') FROM support_data_tools a WHERE a.bot_id=c.bot_id AND a.staff_visible AND c.status='operator' AND c.assigned_user_id=$3 AND EXISTS(SELECT FROM customers WHERE id=c.customer_id AND tg_user_id>0)),
  'count',(SELECT count(*) FROM conversations a WHERE a.bot_id=c.bot_id AND a.customer_id=c.customer_id),
- 'history',(SELECT coalesce(jsonb_agg(t),'[]') FROM (SELECT a.id,a.last_message_at,a.status,v.summary,v.sentiment,v.needs_followup FROM conversations a LEFT JOIN verdicts v ON v.conversation_id=a.id WHERE a.bot_id=c.bot_id AND a.customer_id=c.customer_id ORDER BY a.last_message_at DESC LIMIT 8)t),
+ 'tickets',(SELECT coalesce(jsonb_agg(a),'[]') FROM (SELECT number,title,state FROM support_tickets WHERE conversation_id=c.id AND bot_id=c.bot_id ORDER BY number DESC)a),
  'orders',(SELECT coalesce(jsonb_agg(t),'[]') FROM (SELECT reference,status,tracking,expected,snapshot_at FROM support_orders o WHERE o.customer_id=c.customer_id AND o.bot_id=c.bot_id ORDER BY reference LIMIT 20)t),
  'request',(SELECT jsonb_build_object('number',r.number,'order_number',r.order_number,'reason',r.reason,'stage',r.stage,'due_at',r.due_at,'responsible',u.name,'events',(SELECT coalesce(jsonb_agg(jsonb_build_object('stage',e.stage,'note',e.note,'at',e.created_at,'by',a.name) ORDER BY e.id DESC),'[]') FROM return_events e LEFT JOIN users a ON a.id=e.actor WHERE e.number=r.number)) FROM return_requests r LEFT JOIN users u ON u.id=r.responsible WHERE r.conversation_id=c.id AND r.step='submitted'),
  'tasks',(SELECT coalesce(jsonb_agg(t),'[]') FROM (SELECT f.id,f.description,f.due_at,f.assignee,u.name FROM support_followups f LEFT JOIN users u ON u.id=f.assignee WHERE f.conversation_id=c.id AND f.done_at IS NULL ORDER BY due_at)t),
@@ -149,8 +150,8 @@ func (s *Service) assist(c *gin.Context, u kernel.Identity) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), 40*time.Second)
 	defer cancel()
 	var q string
-	var last int64
-	err := s.pool.QueryRow(ctx, `SELECT m.text,(SELECT max(id) FROM messages WHERE conversation_id=c.id) FROM conversations c JOIN messages m ON m.conversation_id=c.id WHERE c.bot_id=$1 AND c.id=$2 AND m.sender='customer' AND c.status='operator' AND c.assigned_user_id=$3 ORDER BY m.id DESC LIMIT 1`, b, id, u.UserID).Scan(&q, &last)
+	var last, questionID int64
+	err := s.pool.QueryRow(ctx, `SELECT m.id,m.text,(SELECT max(id) FROM messages WHERE conversation_id=c.id) FROM conversations c JOIN messages m ON m.conversation_id=c.id WHERE c.bot_id=$1 AND c.id=$2 AND m.sender='customer' AND c.status='operator' AND c.assigned_user_id=$3 ORDER BY m.id DESC LIMIT 1`, b, id, u.UserID).Scan(&questionID, &q, &last)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = httpx.NewError(409, "Сначала возьмите диалог")
 	}
@@ -158,17 +159,42 @@ func (s *Service) assist(c *gin.Context, u kernel.Identity) {
 		reply(c, nil, err)
 		return
 	}
-	if in.Action != "draft" && in.Expected != 0 && in.Expected != last {
+	if in.Expected != 0 && in.Expected != last {
 		httpx.Fail(c, httpx.NewError(409, "Диалог изменился. Обновите черновик."))
 		return
 	}
 	op := llm.WithOperation(limits.WithTenant(ctx, u.TenantID), u.TenantID, b, "assist", uuid.New())
 	var ans PolicyAnswer
+	var signals operatorContext
 	if in.Action == "draft" {
-		ans, err = s.PolicyAnswer(op, b, u.TenantID, uuid.Nil, mask(q, nil))
+		var clean string
+		signals, clean, err = s.assistContext(ctx, id, questionID, q)
+		if err != nil {
+			reply(c, nil, err)
+			return
+		}
+		if kernel.RequestsOperator(clean) || strings.HasPrefix(clean, "/") {
+			for i := len(signals.History) - 1; i >= 0; i-- {
+				if h := signals.History[i]; h.Role == "customer" && !kernel.RequestsOperator(h.Text) {
+					clean = h.Text
+					signals.History = signals.History[:i]
+					break
+				}
+			}
+		}
+		ans, err = s.PolicyAnswer(context.WithValue(op, styleKey{}, signals), b, u.TenantID, uuid.Nil, clean)
 		if ans.Handoff || len(ans.Sources) == 0 {
 			ans.Handoff = true
-			ans.Text = ""
+			ans.Text = "Уточните, пожалуйста, какой результат вы хотите получить? Проверю детали."
+			if signals.Tone != "Нейтральный" {
+				ans.Text = "Понимаю, что ситуация неприятная. Давайте разберёмся вместе. Уточните, пожалуйста, что произошло?"
+			}
+			if signals.Repeated {
+				ans.Text = "Вижу, что вы уже обращались по этому вопросу. Сверю предыдущие сообщения, чтобы вам не пришлось повторять детали."
+			}
+			if signals.Urgent && !signals.Repeated {
+				ans.Text = "Понимаю, что вопрос срочный. Уточню детали, прежде чем назвать сроки."
+			}
 		}
 	} else {
 		if strings.TrimSpace(in.Text) == "" || strings.Contains(in.Text, kernel.LookupPrefix) {
@@ -200,7 +226,7 @@ func (s *Service) assist(c *gin.Context, u kernel.Identity) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = httpx.NewError(409, "Диалог изменился. Обновите черновик.")
 	}
-	reply(c, gin.H{"id": draft, "last": last, "answer": ans}, err)
+	reply(c, gin.H{"id": draft, "last": last, "answer": ans, "signals": signals}, err)
 }
 
 var nextStage = map[string][]string{

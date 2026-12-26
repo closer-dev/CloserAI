@@ -1,4 +1,5 @@
 const paths = {
+  tickets: <><path className="tint" d="M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4Z"/><path d="M14 5v2m0 4v2m0 4v2"/></>,
   work: <><rect className="tint" x="3" y="4" width="18" height="17" rx="4"/><path d="M8 2v4m8-4v4M3 9h18M8 14l3 3 5-5"/></>,
   operations: <><path className="tint" d="M3 11V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v10a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M1 12h6l3-5 4 10 3-5h6"/></>,
   messages: <>
