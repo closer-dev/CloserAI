@@ -11,6 +11,8 @@ This is an applied solution for business which you can use to automate your busi
 
 ## Links
 
+* [План развития CloserAI и требования к серверу](README_FILES/CloserAI-Roadmap.md)
+
 * [Разбор пилота, сравнение шести сервисов и результаты тестирования](research/README.md)
 
 * [Инструменты агента для SQL и 1С](README_FILES/agent-tools.md)
